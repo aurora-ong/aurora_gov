@@ -6,10 +6,9 @@ defmodule AuroraGov.Web.Auth do
 
   alias AuroraGov.Context.PersonContext
 
-  # Make the remember me cookie valid for 60 days.
-  # If you want bump or reduce this value, also change
-  # the token expiry itself in AuthToken.
-  @max_age 60 * 60 * 24 * 60
+  # Keep the remember me cookie aligned with the
+  # maximum server-side session validity.
+  @max_age 60 * 60 * 24 * 7
   @remember_me_cookie "_aurora_gov_web_auth_remember_me"
   @remember_me_options [sign: true, max_age: @max_age, same_site: "Lax"]
 
@@ -26,7 +25,8 @@ defmodule AuroraGov.Web.Auth do
   if you are not using LiveView.
   """
   def log_in_person(conn, person, params \\ %{}) do
-    token = PersonContext.generate_person_session_token(person)
+    metadata = session_metadata(conn)
+    token = PersonContext.generate_person_session_token(person, metadata)
     person_return_to = get_session(conn, :person_return_to)
 
     conn
@@ -35,6 +35,24 @@ defmodule AuroraGov.Web.Auth do
     |> maybe_write_remember_me_cookie(token, params)
     |> redirect(to: person_return_to || signed_in_path(conn))
   end
+
+  defp session_metadata(conn) do
+    %{
+      browser: Browser.name(conn),
+      browser_version: Browser.full_version(conn),
+      platform: normalize_browser_value(Browser.platform(conn)),
+      operating_system: Browser.full_platform_name(conn),
+      device_type: normalize_browser_value(Browser.device_type(conn)),
+      known_browser: Browser.known?(conn),
+      bot: Browser.bot?(conn)
+    }
+  end
+
+  defp normalize_browser_value(value) when is_atom(value) do
+  Atom.to_string(value)
+  end
+
+  defp normalize_browser_value(value), do: value
 
   defp maybe_write_remember_me_cookie(conn, token, %{"remember_me" => "true"}) do
     put_resp_cookie(conn, @remember_me_cookie, token, @remember_me_options)
