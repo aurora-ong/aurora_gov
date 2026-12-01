@@ -253,5 +253,36 @@ defmodule AuroraGov.Web.Utils.ProposalTemplateTest do
       assert String.length(proposal.title) >= 5 and String.length(proposal.title) <= 60
       assert String.length(proposal.description) >= 10
     end
+
+    test "generates tailored proposals for agreement powers" do
+      enact =
+        ProposalTemplate.generate_default_proposal(
+          "org.agreement.enact",
+          %{title: "Código de Convivencia"},
+          %{end_ou_id: "ou_barrio"}
+        )
+
+      assert enact.title =~ "Promulgar acuerdo: Código de Convivencia"
+      assert enact.description =~ "subunidades"
+
+      update =
+        ProposalTemplate.generate_default_proposal(
+          "org.agreement.update",
+          %{agreement_id: "agr_1", title: "Código de Convivencia v2"},
+          %{end_ou_id: "ou_barrio"}
+        )
+
+      assert update.title =~ "Actualizar acuerdo: Código de Convivencia v2"
+
+      repeal =
+        ProposalTemplate.generate_default_proposal(
+          "org.agreement.repeal",
+          %{agreement_id: "agr_1"},
+          %{end_ou_id: "ou_barrio"}
+        )
+
+      assert repeal.title =~ "Derogar acuerdo:"
+      assert repeal.description =~ "derogar"
+    end
   end
 end

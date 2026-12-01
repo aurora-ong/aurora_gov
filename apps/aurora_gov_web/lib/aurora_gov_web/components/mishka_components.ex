@@ -173,6 +173,7 @@ defmodule AuroraGov.Web.Components.MishkaComponents do
       import AuroraGov.Web.Components.ActionDropdown
       import AuroraGov.Web.Components.FilterButtonGroup
       import AuroraGov.Web.Components.ProposalVoteProgress
+      import AuroraGov.Web.Components.SearchBox
       import AuroraGov.Web.Components.Table
     end
   end

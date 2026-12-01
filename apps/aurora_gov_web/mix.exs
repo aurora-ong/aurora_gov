@@ -53,7 +53,9 @@ defmodule AuroraGov.Web.MixProject do
       {:live_debugger, "~> 0.3.0", only: :dev},
       {:timex, "~> 3.7"},
       {:mishka_chelekom, "~> 0.0.7", only: :dev},
-      {:fuzzy_compare, "~> 1.1"}
+      {:fuzzy_compare, "~> 1.1"},
+      {:earmark, "~> 1.4"},
+      {:html_sanitize_ex, "~> 1.4"}
     ]
   end
 

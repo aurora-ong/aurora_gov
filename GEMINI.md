@@ -105,14 +105,41 @@ The web layer (`aurora_gov_web`) reacts to projector updates:
 3.  **Component Notification**: The `EventRouter` uses `send_update/3` to notify specific LiveComponents (e.g., `PowerDetail`, `ProposalDetail`) that data has changed.
 4.  **UI Refresh**: Components implement the `update/2` callback to handle the update event and trigger a data refresh (usually by restarting an async task).
 
-### Summary Checklist for New Actions
-- [ ] Create Command struct.
+### 8. Governance Powers, Dynamic Forms & Markdown
+Proposable governance actions use `use AuroraGov.Command` to declare `gov_power` metadata and form `fields`:
+*   **Power Registration**: Add the command module to `@proposable_power` in `apps/aurora_gov/lib/aurora_gov/context/gov_power_context.ex` (and add its `:category` to `AuroraGov.Web.Live.Panel.Power` if introducing a new category).
+*   **Dynamic Forms**: `AuroraGov.Web.DynamicCommandFormComponent` renders user fields automatically, including SmartInputs (e.g., `:agreement_search`, `:project_search`, `:member_search`, `:markdown` via `MarkdownEditor` with Write/Preview tabs).
+*   **Markdown Rendering**: Use `AuroraGov.Web.Utils.Markdown` (`to_html/1` with `Earmark` + `HtmlSanitizeEx`, `to_plain_text/1` for clean card excerpts) and the `<.markdown content={...} />` component in `gov_components.ex` (styled via `.aurora-markdown` in `assets/css/app.css`).
+*   **Proposal Templates & Global Search**: Add default proposal title/description templates in `apps/aurora_gov_web/lib/aurora_gov_web/utils/proposal_template.ex` and optional global search indexing in `apps/aurora_gov/lib/aurora_gov/context/global_search_context.ex`.
+
+### 9. Activity Timeline, Entity History & Blockchain (`gov_blockchain`)
+Every domain event is automatically projected sequentially into `gov_blockchain` by `AuroraGov.Blockchain.Projector` (with canonical SHA-256 chained hashes via `AuroraGov.Blockchain.Hasher` inside `Ecto.Multi`). Rather than creating per-module history/version tables or adding new foreign-key columns to `gov_blockchain`, the table uses a hybrid relational + polymorphic design:
+*   **2 Relational Axes**: `ou_id` and `person_id` (nullable, partial B-tree indexes, `belongs_to :ou` / `belongs_to :person`; never store `""`).
+*   **Polymorphic Subject**: `entity_type` + `entity_id` (composite B-tree index `[:entity_type, :entity_id, :index]`) for O(log n) entity history queries.
+*   **Secondary References**: `refs` (`jsonb`, GIN-indexed) for cross-entity links (e.g., `project_id` on tasks, `ledger_ids` on transactions, and automatic `proposal_id` propagated via Commanded `metadata` when `ProposalContext.consume_proposal!/2` executes a command through `ProposalExecutor`).
+*   **No N+1 Hydration**: `AuroraGov.Blockchain.Hydrator` batch-loads `block.entity` and `block.hydrated_refs` with at most 1 `WHERE pk IN (...)` query per entity type present in the page.
+
+To integrate a new module with **Última actividad** (`LastActivity`) and **Entity History** (without touching `gov_blockchain` migrations):
+1.  **Event Metadata (`EventMeta`)**: Implement `AuroraGov.Blockchain.EventMeta` in `apps/aurora_gov/lib/aurora_gov/blockchain/event_meta.ex` for your new events, returning `entity_type`, `entity_id`, `ou_id`, `person_id`, `refs`, `is_visible`, and `redacted_fields` (any sensitive fields to strip before hashing/storing). Ensure events emitted by proposals carry `ou_id` when available.
+2.  **Polymorphic Hydration (`Hydrator`)**: Register your read-model schema in `@entity_registry` (and `@single_ref_registry` / `@list_ref_registry` if referenced in `refs`) inside `apps/aurora_gov/lib/aurora_gov/blockchain/hydrator.ex`.
+3.  **Querying History & Timeline (`BlockchainContext`)**:
+    *   Entity history tab: `BlockchainContext.list_entity_history("my_entity", entity_id)`
+    *   Cross-entity ref lookup (GIN): `BlockchainContext.list_by_ref("my_ref_key", value)` or `BlockchainContext.list_proposal_effects(proposal_id)`
+    *   Timeline feed: `BlockchainContext.list_timeline(ou_id, params, scope: :all | :ou, person_id: person_id)` (powers the `"Todo" | "Esta unidad" | "Mis eventos"` filter in `LastActivity`).
+4.  **Activity Formatting (`ActivityPresenter`)**: Add Spanish `build_description/1`, `event_label/1`, `event_style/1`, and `build_link/2` clauses in `apps/aurora_gov_web/lib/aurora_gov_web/utils/activity_presenter.ex`. `LastActivity` and entity history views will automatically render the formatted entry, icon, navigation link, and *"Vía propuesta"* traceability chip.
+
+### Summary Checklist for New Actions / Modules
+- [ ] Create Command struct (`use AuroraGov.Command` for proposable powers).
 - [ ] Create Command Handler.
-- [ ] Define Event struct.
-- [ ] Register in Command Router.
+- [ ] Define Event struct (`@derive Jason.Encoder`).
+- [ ] Register Command & Handler in `AuroraGov.Router`.
+- [ ] Register proposable power in `GovPowerContext` (and category in `Panel.Power` if new).
 - [ ] Update Aggregate (`apply/2`).
-- [ ] Update/Create Projector and Read Model Schema.
-- [ ] Add `projector_update` clause in Projector Multi.
-- [ ] Register event in `AuroraGov.Projector` (main).
+- [ ] Update/Create Migration, Read Model Schema, Context, and Projector.
+- [ ] Add `projector_update` clause in Projector Multi and register event in `AuroraGov.Projector` (main).
+- [ ] Implement `AuroraGov.Blockchain.EventMeta` for the new events.
+- [ ] Register the Read Model Schema in `AuroraGov.Blockchain.Hydrator` (`@entity_registry` / `@single_ref_registry`).
+- [ ] Add formatting, icon, label, and link in `AuroraGov.Web.Utils.ActivityPresenter`.
+- [ ] Add proposal template in `AuroraGov.Web.Utils.ProposalTemplate` (and global search in `GlobalSearch` if applicable).
 - [ ] Add handler in `Panel.EventRouter.ProjectorUpdate`.
-- [ ] Update LiveComponent to react to the event via `update/2`.
+- [ ] Update/Create LiveComponents (`Panel.*`, `Side.*`) to react to events via `update/2` and connect routes in `AuroraGov.Web.Router`, `PanelLive`, and `panel.html.heex`.

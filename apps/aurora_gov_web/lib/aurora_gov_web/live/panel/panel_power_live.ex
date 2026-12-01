@@ -17,7 +17,7 @@ defmodule AuroraGov.Web.Live.Panel.Power do
 
   @impl true
   def mount(socket) do
-    {:ok, assign(socket, :filter, "all")}
+    {:ok, assign(socket, filter: "all", search: "")}
   end
 
   @impl true
@@ -89,21 +89,33 @@ defmodule AuroraGov.Web.Live.Panel.Power do
   end
 
   @impl true
+  def handle_event("search", %{"search" => query}, socket) do
+    {:noreply, assign(socket, :search, query)}
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
     <div class="w-full h-full">
-      <div class="flex w-full min-h-12 flex-row justify-between items-center gap-3 mb-5">
+      <div class="flex w-full min-h-12 flex-wrap sm:flex-nowrap justify-between items-center gap-3 mb-5">
         <.filter_button_group
           options={[
             %{label: "Todos", value: "all"},
             %{label: "Unidad", value: "ou"},
             %{label: "Membresía", value: "membership"},
             %{label: "Roles", value: "role"},
+            %{label: "Acuerdos", value: "agreement"},
             %{label: "Trabajo", value: "work"},
             %{label: "Recursos", value: "ledger"}
           ]}
           selected={@filter}
           on_select="update_filter"
+          phx_target={@myself}
+        />
+
+        <.search_box
+          value={@search}
+          placeholder="Buscar poderes..."
           phx_target={@myself}
         />
       </div>
@@ -114,7 +126,7 @@ defmodule AuroraGov.Web.Live.Panel.Power do
         <:failed :let={_failure}>error loading</:failed>
 
         <div class="grid w-full min-w-0 grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-          <%= for power <- filter_powers(ou_power_list, @filter) do %>
+          <%= for power <- ou_power_list |> filter_powers(@filter) |> filter_powers_by_search(@search) do %>
             <.live_component
               module={AuroraGov.Web.Components.Power.PowerCardComponent}
               id={"power-card-#{power.id}"}
@@ -140,4 +152,25 @@ defmodule AuroraGov.Web.Live.Panel.Power do
       power.power_info && to_string(power.power_info.category) == to_string(category)
     end)
   end
+
+  defp filter_powers_by_search(powers, query) when is_binary(query) do
+    trimmed = String.trim(query)
+
+    if trimmed == "" do
+      powers
+    else
+      q = String.downcase(trimmed)
+
+      Enum.filter(powers, fn power ->
+        name = (power.power_info && power.power_info.name) || ""
+        desc = (power.power_info && power.power_info.description) || ""
+
+        String.contains?(String.downcase(name), q) or
+          String.contains?(String.downcase(desc), q) or
+          String.contains?(String.downcase(power.id || ""), q)
+      end)
+    end
+  end
+
+  defp filter_powers_by_search(powers, _), do: powers
 end

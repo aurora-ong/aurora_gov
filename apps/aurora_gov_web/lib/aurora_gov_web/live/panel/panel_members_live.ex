@@ -200,9 +200,11 @@ defmodule AuroraGov.Web.Live.Panel.Members do
           phx_target={@myself}
         />
         <div class="flex flex-row items-center gap-2 sm:gap-3 w-full sm:w-auto justify-end">
-          <form phx-submit="search" phx-change="search" phx-target={@myself} class="flex items-center gap-2 flex-1 sm:flex-initial">
-            <.search_field name="search" value={@search_query} placeholder="Buscar miembros..." search_button />
-          </form>
+          <.search_box
+            value={@search_query}
+            placeholder="Buscar miembros..."
+            phx_target={@myself}
+          />
 
           <.action_dropdown id="members-actions">
             <:item

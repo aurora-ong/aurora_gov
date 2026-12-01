@@ -488,4 +488,61 @@ defmodule AuroraGov.Web.Components.AuroraComponents do
     <.base_id_badge id={@id} icon="fa-solid fa-bolt" patch={@patch} class={@class} title={@title} size={@size} />
     """
   end
+
+  @doc "Renders an Agreement ID badge"
+  attr :id, :string, required: true
+  attr :patch, :string, default: nil
+  attr :class, :string, default: ""
+  attr :size, :string, default: nil
+  attr :title, :string, default: nil
+
+  def agreement_id_badge(assigns) do
+    ~H"""
+    <.base_id_badge
+      id={@id}
+      icon="fa-solid fa-handshake-simple"
+      patch={@patch}
+      class={@class}
+      title={@title}
+      size={@size}
+    />
+    """
+  end
+
+  @doc "Renders an Agreement effective status badge"
+  attr :status, :any, required: true
+
+  def agreement_status_badge(assigns) do
+    {color_class, label} =
+      case assigns.status do
+        :active -> {"bg-emerald-50 text-emerald-700 border-emerald-200", "Vigente"}
+        :scheduled -> {"bg-sky-50 text-sky-700 border-sky-200", "Programado"}
+        :expired -> {"bg-amber-50 text-amber-700 border-amber-200", "Vencido"}
+        :repealed -> {"bg-red-50 text-red-700 border-red-200", "Derogado"}
+        s -> {"bg-gray-50 text-gray-600 border-gray-200", to_string(s)}
+      end
+
+    assigns = assign(assigns, color_class: color_class, label: label)
+
+    ~H"""
+    <span class={[
+      "px-2.5 py-0.5 rounded-full border font-semibold uppercase tracking-wider text-[10px]",
+      @color_class
+    ]}>
+      {@label}
+    </span>
+    """
+  end
+
+  @doc "Renderiza contenido Markdown sanitizado con estilos tipográficos de AuroraGov"
+  attr :content, :string, default: ""
+  attr :class, :string, default: ""
+
+  def markdown(assigns) do
+    ~H"""
+    <div class={["aurora-markdown", @class]}>
+      {Phoenix.HTML.raw(AuroraGov.Web.Utils.Markdown.to_html(@content))}
+    </div>
+    """
+  end
 end

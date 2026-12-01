@@ -327,7 +327,33 @@ defmodule AuroraGov.Web.Panel.EventRouter.ProjectorUpdate do
   end
 
   # ===========================================================================
-  # 8. FALLBACKS
+  # 8. ACUERDOS
+  # ===========================================================================
+
+  def handle_event({type, data} = event, socket)
+      when type in [:agreement_enacted, :agreement_updated, :agreement_repealed] do
+    send_update(AuroraGov.Web.Live.Panel.Agreements,
+      id: "panel-agreements",
+      agreement_event: event
+    )
+
+    send_update(AuroraGov.Web.Live.Panel.Side.AgreementDetail,
+      id: "panel-agreement-#{data.agreement_id}",
+      update: event
+    )
+
+    {kind, title, msg} =
+      case type do
+        :agreement_enacted -> {"success", "Acuerdo promulgado", "#{data.title}"}
+        :agreement_updated -> {"info", "Acuerdo actualizado", "#{data.title} (v#{data.version})"}
+        :agreement_repealed -> {"info", "Acuerdo derogado", "El acuerdo ha quedado sin efecto."}
+      end
+
+    put_toast(socket, kind, msg, title, "fa-handshake-simple")
+  end
+
+  # ===========================================================================
+  # 9. FALLBACKS
   # ===========================================================================
 
   def handle_event({event, _data}, socket) do

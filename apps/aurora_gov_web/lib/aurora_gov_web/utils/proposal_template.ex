@@ -11,6 +11,7 @@ defmodule AuroraGov.Web.Utils.ProposalTemplate do
     RoleContext,
     ProjectContext,
     LedgerContext,
+    AgreementContext,
     GovPowerContext
   }
 
@@ -123,6 +124,22 @@ defmodule AuroraGov.Web.Utils.ProposalTemplate do
       end
     rescue
       _ -> ledger_id
+    end
+  end
+
+  @doc """
+  Resuelve el título visible de un acuerdo a partir de su ID.
+  """
+  def agreement_title(nil), do: dgettext("proposals", "Acuerdo")
+
+  def agreement_title(agreement_id) do
+    try do
+      case AgreementContext.get_agreement(agreement_id) do
+        %{title: title} when is_binary(title) and title != "" -> title
+        _ -> agreement_id
+      end
+    rescue
+      _ -> agreement_id
     end
   end
 
@@ -651,6 +668,72 @@ defmodule AuroraGov.Web.Utils.ProposalTemplate do
           ou_name: ou
         )
       end
+      |> truncate(1000)
+
+    %{title: title, description: description}
+  end
+
+  # Acuerdos
+  def generate_default_proposal("org.agreement.enact", data, context) do
+    ou_id = get_val(data, :ou_id) || get_val(context, :end_ou_id)
+    ou = ou_name(ou_id)
+    agreement_title = get_val(data, :title) || "Nuevo acuerdo"
+
+    title =
+      dgettext("proposals", "Promulgar acuerdo: %{title}", title: agreement_title)
+      |> truncate(60)
+
+    description =
+      dgettext(
+        "proposals",
+        "Se propone promulgar el acuerdo '%{title}' aplicable a %{ou_name} y todas sus subunidades.",
+        title: agreement_title,
+        ou_name: ou
+      )
+      |> truncate(1000)
+
+    %{title: title, description: description}
+  end
+
+  def generate_default_proposal("org.agreement.update", data, context) do
+    ou_id = get_val(data, :ou_id) || get_val(context, :end_ou_id)
+    ou = ou_name(ou_id)
+    agreement_id = get_val(data, :agreement_id)
+    agreement_title = get_val(data, :title) || agreement_title(agreement_id)
+
+    title =
+      dgettext("proposals", "Actualizar acuerdo: %{title}", title: agreement_title)
+      |> truncate(60)
+
+    description =
+      dgettext(
+        "proposals",
+        "Se propone actualizar los términos o vigencia del acuerdo '%{title}' en %{ou_name}.",
+        title: agreement_title,
+        ou_name: ou
+      )
+      |> truncate(1000)
+
+    %{title: title, description: description}
+  end
+
+  def generate_default_proposal("org.agreement.repeal", data, context) do
+    ou_id = get_val(data, :ou_id) || get_val(context, :end_ou_id)
+    ou = ou_name(ou_id)
+    agreement_id = get_val(data, :agreement_id)
+    agreement_title = agreement_title(agreement_id)
+
+    title =
+      dgettext("proposals", "Derogar acuerdo: %{title}", title: agreement_title)
+      |> truncate(60)
+
+    description =
+      dgettext(
+        "proposals",
+        "Se propone derogar el acuerdo '%{title}' en %{ou_name}, dejándolo sin efecto.",
+        title: agreement_title,
+        ou_name: ou
+      )
       |> truncate(1000)
 
     %{title: title, description: description}

@@ -11,6 +11,7 @@ defmodule AuroraGov.Web.Live.Panel.Resources do
       |> assign(:ledgers, [])
       |> assign(:loading, true)
       |> assign(:active_tab, "cuentas")
+      |> assign(:search, "")
 
     {:ok, socket}
   end
@@ -56,6 +57,11 @@ defmodule AuroraGov.Web.Live.Panel.Resources do
   end
 
   @impl true
+  def handle_event("search", %{"search" => query}, socket) do
+    {:noreply, assign(socket, :search, query)}
+  end
+
+  @impl true
   def handle_async(:load_ledger_data, {:ok, {resources, ledgers}}, socket) do
     socket =
       socket
@@ -79,17 +85,42 @@ defmodule AuroraGov.Web.Live.Panel.Resources do
 
   @impl true
   def render(assigns) do
+    search_q = String.downcase(String.trim(assigns.search || ""))
+
     filtered_ledgers =
       Enum.filter(assigns.ledgers, fn a ->
-        assigns.active_ledger_filter == "all" ||
-          to_string(a.ledger.ledger_type) == assigns.active_ledger_filter
+        type_match =
+          assigns.active_ledger_filter == "all" ||
+            to_string(a.ledger.ledger_type) == assigns.active_ledger_filter
+
+        search_match =
+          search_q == "" ||
+            String.contains?(String.downcase(a.ledger.name || ""), search_q) ||
+            String.contains?(String.downcase(a.ledger.description || ""), search_q) ||
+            String.contains?(String.downcase(a.ledger.ledger_id || ""), search_q)
+
+        type_match && search_match
       end)
 
-    assigns = assign(assigns, :filtered_ledgers, filtered_ledgers)
+    filtered_resources =
+      if search_q == "" do
+        assigns.resources
+      else
+        Enum.filter(assigns.resources, fn r ->
+          String.contains?(String.downcase(r.name || ""), search_q) ||
+            String.contains?(String.downcase(r.description || ""), search_q) ||
+            String.contains?(String.downcase(r.id || ""), search_q)
+        end)
+      end
+
+    assigns =
+      assigns
+      |> assign(:filtered_ledgers, filtered_ledgers)
+      |> assign(:filtered_resources, filtered_resources)
 
     ~H"""
     <div class="w-full h-full">
-      <div class="flex w-full min-h-12 flex-row justify-between items-center gap-3 mb-5">
+      <div class="flex w-full min-h-12 flex-wrap sm:flex-nowrap justify-between items-center gap-3 mb-5">
         <div class="flex flex-row gap-6 border-b border-gray-200">
           <button
             type="button"
@@ -123,7 +154,13 @@ defmodule AuroraGov.Web.Live.Panel.Resources do
           </button>
         </div>
 
-        <div class="flex flex-row items-center gap-2 sm:gap-3 shrink-0">
+        <div class="flex flex-row items-center gap-2 sm:gap-3 w-full sm:w-auto justify-end">
+          <.search_box
+            value={@search}
+            placeholder={if @active_tab == "cuentas", do: "Buscar cuentas...", else: "Buscar recursos..."}
+            phx_target={@myself}
+          />
+
           <.action_dropdown id="resources-actions">
             <:item
               icon="fa-solid fa-money-bill-transfer"
@@ -269,7 +306,7 @@ defmodule AuroraGov.Web.Live.Panel.Resources do
                 </div>
               <% end %>
             <% "recursos" -> %>
-              <%= if Enum.empty?(@resources) do %>
+              <%= if Enum.empty?(@filtered_resources) do %>
                 <div class="flex flex-col items-center justify-center py-20 px-4 text-center bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200">
                   <i class="fa-solid fa-cube text-5xl text-gray-300 mb-4"></i>
                   <h3 class="text-lg font-semibold text-gray-700">No hay recursos definidos</h3>
@@ -279,7 +316,7 @@ defmodule AuroraGov.Web.Live.Panel.Resources do
                 </div>
               <% else %>
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <%= for resource <- @resources do %>
+                  <%= for resource <- @filtered_resources do %>
                     <div class="p-5 border border-gray-200 rounded-xl bg-gray-50 hover:shadow-sm transition-shadow">
                       <div class="flex justify-between items-start mb-3">
                         <div class="font-bold text-gray-800 text-lg">{resource.name}</div>

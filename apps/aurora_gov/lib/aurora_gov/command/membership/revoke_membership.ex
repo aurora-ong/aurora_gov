@@ -2,9 +2,9 @@ defmodule AuroraGov.Command.RevokeMembership do
   use AuroraGov.Command,
     gov_power: [
       id: "org.membership.revoke",
-      name: "Revocar membresia",
+      name: "Revocar membresía",
       description:
-        "Revoca la membresia de un miembro de esta unidad (y en cascada)",
+        "Revoca la membresía de un miembro de esta unidad (y en cascada)",
       category: :membership
     ],
     fields: [

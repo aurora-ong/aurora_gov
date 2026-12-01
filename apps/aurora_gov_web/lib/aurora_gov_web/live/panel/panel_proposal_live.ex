@@ -134,14 +134,11 @@ defmodule AuroraGov.Web.Live.Panel.Proposals do
         />
 
         <div class="flex flex-row items-center gap-2 sm:gap-3 w-full sm:w-auto justify-end">
-          <form phx-submit="search" phx-change="search" phx-target={@myself} class="flex items-center gap-2 flex-1 sm:flex-initial">
-            <.search_field
-              search_button
-              name="search"
-              value={@search}
-              placeholder="Buscar propuestas..."
-            />
-          </form>
+          <.search_box
+            value={@search}
+            placeholder="Buscar propuestas..."
+            phx_target={@myself}
+          />
 
           <.action_dropdown id="proposals-actions">
             <:item

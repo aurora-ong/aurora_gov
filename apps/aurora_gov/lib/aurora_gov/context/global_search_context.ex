@@ -1,7 +1,7 @@
 defmodule AuroraGov.Context.GlobalSearch do
   import Ecto.Query
   alias AuroraGov.Projector.Repo
-  alias AuroraGov.Projector.Model.{Person, OU, Proposal, Project, Ledger, OURole}
+  alias AuroraGov.Projector.Model.{Person, OU, Proposal, Project, Ledger, OURole, Agreement}
 
   @search_limit 3
 
@@ -14,7 +14,8 @@ defmodule AuroraGov.Context.GlobalSearch do
       Task.async(fn -> search_proposals(search_term) end),
       Task.async(fn -> search_projects(search_term) end),
       Task.async(fn -> search_ledgers(search_term) end),
-      Task.async(fn -> search_roles(search_term) end)
+      Task.async(fn -> search_roles(search_term) end),
+      Task.async(fn -> search_agreements(search_term) end)
     ]
 
     tasks
@@ -112,6 +113,21 @@ defmodule AuroraGov.Context.GlobalSearch do
       subtitle: "Rol en #{&1.ou_id}",
       icon: "fa-user-tie",
       url: "/app/home?context=#{URI.encode_www_form(&1.ou_id)}"
+    })
+  end
+
+  defp search_agreements(term) do
+    Agreement
+    |> where([a], ilike(a.title, ^term) or ilike(a.agreement_id, ^term))
+    |> limit(@search_limit)
+    |> Repo.all()
+    |> Enum.map(&%{
+      category: "Acuerdos",
+      id: &1.agreement_id,
+      title: &1.title,
+      subtitle: "Acuerdo en #{&1.ou_id}",
+      icon: "fa-handshake-simple",
+      url: "/app/agreements/#{URI.encode_www_form(&1.agreement_id)}?context=#{URI.encode_www_form(&1.ou_id)}"
     })
   end
 end

@@ -9,6 +9,7 @@ defmodule AuroraGov.Web.Live.Panel.Projects do
       socket
       |> assign(:projects, [])
       |> assign(:filter, "all")
+      |> assign(:search, "")
       |> assign(:loading, true)
 
     {:ok, socket}
@@ -40,6 +41,11 @@ defmodule AuroraGov.Web.Live.Panel.Projects do
   @impl true
   def handle_event("update_filter", %{"filter" => filter}, socket) do
     {:noreply, assign(socket, :filter, filter)}
+  end
+
+  @impl true
+  def handle_event("search", %{"search" => query}, socket) do
+    {:noreply, assign(socket, :search, query)}
   end
 
   defp load_projects(socket) do
@@ -75,12 +81,16 @@ defmodule AuroraGov.Web.Live.Panel.Projects do
 
   @impl true
   def render(assigns) do
-    filtered_projects = filter_projects(assigns.projects, assigns.filter)
+    filtered_projects =
+      assigns.projects
+      |> filter_projects(assigns.filter)
+      |> filter_projects_by_search(assigns.search)
+
     assigns = assign(assigns, :filtered_projects, filtered_projects)
 
     ~H"""
     <div class="w-full h-full">
-      <div class="flex w-full min-h-12 flex-row justify-between items-center gap-3 mb-5">
+      <div class="flex w-full min-h-12 flex-wrap sm:flex-nowrap justify-between items-center gap-3 mb-5">
         <.filter_button_group
           options={[
             %{label: "Todos", value: "all"},
@@ -91,7 +101,13 @@ defmodule AuroraGov.Web.Live.Panel.Projects do
           on_select="update_filter"
           phx_target={@myself}
         />
-        <div class="flex flex-row items-center gap-2 sm:gap-3 shrink-0">
+        <div class="flex flex-row items-center gap-2 sm:gap-3 w-full sm:w-auto justify-end">
+          <.search_box
+            value={@search}
+            placeholder="Buscar proyectos..."
+            phx_target={@myself}
+          />
+
           <.action_dropdown id="projects-actions">
             <:item
               icon="fa-solid fa-plus"
@@ -164,4 +180,22 @@ defmodule AuroraGov.Web.Live.Panel.Projects do
   defp filter_projects(projects, status) do
     Enum.filter(projects, fn p -> to_string(p.status) == status end)
   end
+
+  defp filter_projects_by_search(projects, query) when is_binary(query) do
+    trimmed = String.trim(query)
+
+    if trimmed == "" do
+      projects
+    else
+      q = String.downcase(trimmed)
+
+      Enum.filter(projects, fn p ->
+        String.contains?(String.downcase(p.name || ""), q) or
+          String.contains?(String.downcase(p.description || ""), q) or
+          String.contains?(String.downcase(p.project_id || ""), q)
+      end)
+    end
+  end
+
+  defp filter_projects_by_search(projects, _), do: projects
 end

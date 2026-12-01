@@ -88,6 +88,9 @@
       }>
         <.link patch={~p"/app/agreements?context=#{@app_context.current_ou_id}"} replace>
           <i class="fa-solid fa-handshake-simple"></i> Acuerdos
+          <span class="ml-auto text-xs font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full">
+            {@app_menu_counts.agreements}
+          </span>
         </.link>
       </li>
       
@@ -301,6 +304,12 @@
             <.live_component
               module={AuroraGov.Web.Live.Panel.Proposals}
               id="panel-proposal"
+              app_context={@app_context}
+            />
+          <% "agreements" -> %>
+            <.live_component
+              module={AuroraGov.Web.Live.Panel.Agreements}
+              id="panel-agreements"
               app_context={@app_context}
             />
           <% "projects" -> %>

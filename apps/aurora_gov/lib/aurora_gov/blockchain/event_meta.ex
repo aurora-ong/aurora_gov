@@ -449,3 +449,30 @@ defimpl AuroraGov.Blockchain.EventMeta, for: AuroraGov.Event.TransactionRecorded
     }
   end
 end
+
+# =============================================================================
+# 10. Acuerdos
+# =============================================================================
+
+defimpl AuroraGov.Blockchain.EventMeta,
+  for: [
+    AuroraGov.Event.AgreementEnacted,
+    AuroraGov.Event.AgreementUpdated,
+    AuroraGov.Event.AgreementRepealed
+  ] do
+  alias AuroraGov.Blockchain.EventMeta.Helpers
+
+  def extract(event) do
+    agreement_id = Helpers.non_empty(event.agreement_id)
+
+    %{
+      entity_type: "agreement",
+      entity_id: agreement_id,
+      ou_id: Helpers.non_empty(event.ou_id),
+      person_id: nil,
+      refs: Helpers.compact_refs(%{"agreement_id" => agreement_id}),
+      is_visible: true,
+      redacted_fields: []
+    }
+  end
+end

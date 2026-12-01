@@ -16,7 +16,8 @@ defmodule AuroraGov.Projector do
     OURoleProjector,
     OUProjector,
     ProjectProjector,
-    LedgerProjector
+    LedgerProjector,
+    AgreementProjector
   }
 
   alias AuroraGov.Event.{
@@ -54,7 +55,10 @@ defmodule AuroraGov.Projector do
     ResourceCreated,
     ResourceUpdated,
     LedgerCreated,
-    TransactionRecorded
+    TransactionRecorded,
+    AgreementEnacted,
+    AgreementUpdated,
+    AgreementRepealed
   }
 
   project(%PersonRegistered{} = evt, metadata, &PersonProjector.project(evt, metadata, &1))
@@ -122,6 +126,11 @@ defmodule AuroraGov.Projector do
   project(%ResourceUpdated{} = evt, metadata, &LedgerProjector.project(evt, metadata, &1))
   project(%LedgerCreated{} = evt, metadata, &LedgerProjector.project(evt, metadata, &1))
   project(%TransactionRecorded{} = evt, metadata, &LedgerProjector.project(evt, metadata, &1))
+
+  # Acuerdos
+  project(%AgreementEnacted{} = evt, metadata, &AgreementProjector.project(evt, metadata, &1))
+  project(%AgreementUpdated{} = evt, metadata, &AgreementProjector.project(evt, metadata, &1))
+  project(%AgreementRepealed{} = evt, metadata, &AgreementProjector.project(evt, metadata, &1))
 
   @impl Commanded.Projections.Ecto
   def after_update(event, _metadata, %{projector_update: projector_update}) do
