@@ -1,47 +1,118 @@
 defmodule AuroraGov.Context.BlockchainContext do
   @moduledoc """
-  Contexto principal para acceder al historial inmutable (Blockchain) de la organización.
-  Maneja dos vistas principales:
-  1. Timeline: Vista social filtrada y paginada (para usuarios).
-  2. Auditoría: Vista técnica completa (para validación criptográfica).
+  Contexto principal para acceder al historial inmutable (`gov_blockchain`) de la organización.
+  Maneja:
+    1. Timeline social filtrado (`:all` o `:ou`) y paginado con hidratación polimórfica.
+    2. Historial indexado por entidad (`list_entity_history/3`) y por referencias GIN (`list_by_ref/3`).
+    3. Auditoría técnica y trazabilidad por `correlation_id`.
   """
 
   import Ecto.Query, warn: false
   alias AuroraGov.Projector.Repo
   alias AuroraGov.Projector.Model.Block
+  alias AuroraGov.Blockchain.Hydrator
 
   # ===================================================================
   # 1. TIMELINE SOCIAL (La vista del Usuario)
   # ===================================================================
 
   @doc """
-  Retorna el muro de actividad paginado para una organización.
+  Retorna el muro de actividad paginado.
 
-  ## Reglas de Negocio:
-  - Filtra por `ou_id`.
-  - Filtra `is_visible: true` (oculta eventos de sistema).
-  - Devuelve los datos "hidratados" (Structs reales) en el campo `data`.
+  ## Opciones:
+    * `:scope` - `:all` (por defecto, muestra toda la actividad visible) o `:ou` (filtra por `ou_id`).
+    * `:person_id` - si se informa, filtra los eventos relacionados con esa persona (`b.person_id == ^person_id`).
   """
-  def list_timeline(_ou_id, params \\ %{}) do
-    from(b in Block,
-      # where: b.ou_id == ^ou_id,       # <--- FILTRO ACTIVADO
-      # where: b.is_visible == true,    # <--- FILTRO ACTIVADO
-      preload: [:person, :ou, :proposal]
-    )
+  def list_timeline(ou_id, params \\ %{}, opts \\ []) do
+    scope = Keyword.get(opts, :scope, :all)
+    person_id = Keyword.get(opts, :person_id, nil)
+
+    query =
+      from(b in Block,
+        where: b.is_visible == true,
+        preload: [:person, :ou]
+      )
+      |> maybe_filter_ou(scope, ou_id)
+      |> maybe_filter_person(person_id)
+
+    query
     |> Flop.validate_and_run(params, for: Block)
-    |> hydrate_flop_result() # Convertimos el resultado de Flop a Structs
+    |> hydrate_flop_result()
   end
 
+  defp maybe_filter_ou(query, :ou, ou_id) when is_binary(ou_id) and ou_id != "" do
+    where(query, [b], b.ou_id == ^ou_id)
+  end
+
+  defp maybe_filter_ou(query, _scope, _ou_id), do: query
+
+  defp maybe_filter_person(query, person_id) when is_binary(person_id) and person_id != "" do
+    where(query, [b], b.person_id == ^person_id)
+  end
+
+  defp maybe_filter_person(query, _person_id), do: query
+
   # ===================================================================
-  # 2. AUDITORÍA GLOBAL (La vista del Auditor/Admin)
+  # 2. HISTORIAL POR ENTIDAD Y REFERENCIAS (Indexado)
   # ===================================================================
 
   @doc """
-  Lista bloques para auditoría técnica.
-  Muestra TODO (incluyendo ocultos) y permite filtrar por Hash/Index.
+  Retorna el historial de eventos de una entidad específica usando el índice
+  compuesto `[:entity_type, :entity_id, :index]`.
+  """
+  def list_entity_history(entity_type, entity_id, opts \\ [])
+      when is_binary(entity_id) and entity_id != "" do
+    limit = Keyword.get(opts, :limit, 50)
+    type_str = to_string(entity_type)
+
+    from(b in Block,
+      where: b.entity_type == ^type_str and b.entity_id == ^entity_id,
+      order_by: [desc: b.index],
+      limit: ^limit,
+      preload: [:person, :ou]
+    )
+    |> Repo.all()
+    |> Hydrator.hydrate_blocks()
+  end
+
+  @doc """
+  Busca eventos que contienen una referencia específica en `refs` usando el índice GIN.
+
+  Ejemplos:
+      list_by_ref("proposal_id", proposal_id)
+      list_by_ref("project_id", project_id)
+      list_by_ref("ledger_ids", [ledger_id])
+  """
+  def list_by_ref(ref_key, ref_value, opts \\ []) do
+    limit = Keyword.get(opts, :limit, 50)
+    ref_filter = %{to_string(ref_key) => ref_value}
+
+    from(b in Block,
+      where: fragment("? @> ?", b.refs, ^ref_filter),
+      order_by: [desc: b.index],
+      limit: ^limit,
+      preload: [:person, :ou]
+    )
+    |> Repo.all()
+    |> Hydrator.hydrate_blocks()
+  end
+
+  @doc """
+  Retorna todos los eventos asociados o producidos por una propuesta.
+  """
+  def list_proposal_effects(proposal_id, opts \\ []) do
+    list_by_ref("proposal_id", proposal_id, opts)
+  end
+
+  # ===================================================================
+  # 3. AUDITORÍA GLOBAL (La vista del Auditor/Admin)
+  # ===================================================================
+
+  @doc """
+  Lista bloques para auditoría técnica (incluyendo no visibles).
   """
   def list_audit_blocks(params \\ %{}) do
-    from(b in Block, preload: [:person])
+    from(b in Block, preload: [:person, :ou])
     |> Flop.validate_and_run(params, for: Block)
     |> hydrate_flop_result()
   end
@@ -51,7 +122,8 @@ defmodule AuroraGov.Context.BlockchainContext do
   """
   def get_block!(index) do
     Repo.get!(Block, index)
-    |> hydrate_block()
+    |> Repo.preload([:person, :ou])
+    |> Hydrator.hydrate_block()
   end
 
   @doc """
@@ -60,7 +132,7 @@ defmodule AuroraGov.Context.BlockchainContext do
   def get_block_by_hash(hash) do
     Repo.get_by(Block, hash: hash)
     |> Repo.preload([:person, :ou])
-    |> hydrate_block()
+    |> Hydrator.hydrate_block()
   end
 
   @doc """
@@ -71,67 +143,29 @@ defmodule AuroraGov.Context.BlockchainContext do
   end
 
   # ===================================================================
-  # 3. TRAZABILIDAD (Debugging de Procesos)
+  # 4. TRAZABILIDAD (Debugging de Procesos)
   # ===================================================================
 
   @doc """
-  Reconstruye la historia de una transacción (Correlation ID).
+  Reconstruye la historia de una transacción (`correlation_id`).
   """
   def get_process_trace(correlation_id) do
     from(b in Block,
       where: b.correlation_id == ^correlation_id,
       order_by: [asc: b.index],
-      preload: [:person]
+      preload: [:person, :ou]
     )
     |> Repo.all()
-    |> hydrate_list() # Usamos el helper de lista
+    |> Hydrator.hydrate_blocks()
   end
 
   # ===================================================================
-  # HELPERS DE HIDRATACIÓN (Privados)
-  # Convierten el JSON (Map) de la DB al Struct original del evento
+  # HELPERS
   # ===================================================================
 
-  # Caso 1: Resultado de Flop {:ok, {blocks, meta}}
   defp hydrate_flop_result({:ok, {blocks, meta}}) do
-    hydrated_blocks = Enum.map(blocks, &hydrate_block/1)
-    {:ok, {hydrated_blocks, meta}}
+    {:ok, {Hydrator.hydrate_blocks(blocks), meta}}
   end
+
   defp hydrate_flop_result(error), do: error
-
-  # Caso 2: Lista simple (Repo.all)
-  defp hydrate_list(blocks) when is_list(blocks) do
-    Enum.map(blocks, &hydrate_block/1)
-  end
-
-  # Caso 3: Un solo bloque (o nil)
-  defp hydrate_block(nil), do: nil # Importante para no crashear en get_by
-
-  defp hydrate_block(block) do
-    # 1. Obtenemos el módulo real (ej: AuroraGov.Event.VoteEmited)
-    module = String.to_existing_atom(block.event_type)
-
-    # 2. Obtenemos las llaves válidas del Struct para filtrar basura
-    struct_keys = Map.keys(struct(module)) |> List.delete(:__struct__)
-
-    # 3. Convertimos keys de String a Atom y filtramos
-    atom_data =
-      block.data
-      |> Map.new(fn {k, v} ->
-         # Convertimos "vote_value" -> :vote_value
-         # Usamos String.to_existing_atom para seguridad (evita DoS de átomos)
-         {String.to_existing_atom(k), v}
-      end)
-      |> Map.take(struct_keys)
-
-    # 4. Creamos el struct real
-    real_struct = struct(module, atom_data)
-
-    # 5. Retornamos el bloque con la data enriquecida
-    %{block | data: real_struct}
-  rescue
-    # Fallback: Si el módulo ya no existe o hay error de versión,
-    # devolvemos el bloque con el mapa original para no romper la UI.
-    _ -> block
-  end
 end
