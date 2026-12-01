@@ -19,6 +19,7 @@ defmodule AuroraGov.CommandHandler.ApplyProposalVoteHandler do
 
       %VoteEmited{
         proposal_id: proposal_id,
+        ou_id: proposal.proposal_ou_end_id,
         person_id: person_id,
         vote_id: Ecto.ShortUUID.generate(),
         vote_value: vote_value,

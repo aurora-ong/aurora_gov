@@ -23,22 +23,43 @@ defmodule AuroraGov.Context.ProposalContext do
     end
   end
 
-  def consume_proposal!(proposal_id) do
-    changeset = AuroraGov.Command.ExecuteProposal.new(%{proposal_id: proposal_id})
+  def consume_proposal!(proposal_id, person_id) do
+    changeset =
+      AuroraGov.Command.ExecuteProposal.new(%{
+        proposal_id: proposal_id,
+        person_id: person_id
+      })
 
     case Ecto.Changeset.apply_action(changeset, :create) do
       {:ok, command} ->
+        ou_id =
+          case AuroraGov.Aggregate.Proposal.get_proposal(proposal_id) do
+            {:proposal, %{proposal_ou_end_id: id}} -> id
+            _ -> nil
+          end
+
+        metadata =
+          %{
+            "proposal_id" => proposal_id,
+            "person_id" => person_id,
+            "ou_id" => ou_id
+          }
+          |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+          |> Map.new()
+
         case AuroraGov.dispatch(command,
                consistency: :strong,
                returning: :execution_result,
                wait_for: [AuroraGov.ProcessManagers.ProposalExecutor],
-               timeout: 30_000
+               timeout: 30_000,
+               metadata: metadata
              ) do
           {:ok, result} ->
             {:ok, result}
 
           {:error, reason} ->
             Logger.info("#{__MODULE__} consume_proposal error #{inspect(reason)}")
+            {:error, reason}
         end
 
       {:error, invalid_changeset} ->

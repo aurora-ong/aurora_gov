@@ -126,11 +126,13 @@ defmodule AuroraGov.Aggregate.Proposal do
 
   def execute(
         %__MODULE__{proposal_status: :active} = proposal,
-        %AuroraGov.Command.ExecuteProposal{}
+        %AuroraGov.Command.ExecuteProposal{person_id: person_id}
       ) do
     if validate_proposal_score(proposal) do
       %AuroraGov.Event.ProposalExecuted{
         proposal_id: proposal.proposal_id,
+        ou_id: proposal.proposal_ou_end_id,
+        person_id: person_id,
         proposal_power_id: proposal.proposal_power_id,
         proposal_power_data: proposal.proposal_power_data
       }
@@ -145,6 +147,7 @@ defmodule AuroraGov.Aggregate.Proposal do
       ) do
     %AuroraGov.Event.ProposalConsumed{
       proposal_id: proposal.proposal_id,
+      ou_id: proposal.proposal_ou_end_id,
       proposal_execution_result: command.proposal_execution_result,
       proposal_execution_error: command.proposal_execution_error
     }

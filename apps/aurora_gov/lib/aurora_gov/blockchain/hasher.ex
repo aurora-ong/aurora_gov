@@ -1,36 +1,53 @@
 defmodule AuroraGov.Blockchain.Hasher do
   @moduledoc """
-  Módulo encargado de generar huellas digitales criptográficas (Hashes)
-  para los eventos del sistema.
+  Módulo encargado de generar huellas digitales criptográficas (SHA-256)
+  deterministas para los eventos del sistema.
   """
 
   @doc """
-  Recibe un Struct (evento) y devuelve su Hash SHA256 en formato Hexadecimal.
+  Recibe un struct de evento o un mapa ya sanitizado y devuelve su Hash SHA-256
+  en formato hexadecimal minúscula usando JSON canónico (llaves ordenadas).
   """
-  def hash_event(event_struct) do
+  def hash_event(%_struct{} = event_struct) do
     event_struct
-    # 1. Limpieza: Convertir Struct a Mapa simple
     |> Map.from_struct()
+    |> hash_event()
+  end
 
-    # 2. Sanitización: Eliminar campos internos de Ecto o Elixir que no son datos
-    # :__meta__ es metadata de Ecto que cambia si cargas de BD o memoria.
-    # :__struct__ es el nombre del módulo.
+  def hash_event(%{} = payload) do
+    payload
     |> Map.drop([:__meta__, :__struct__])
-
-    # 3. Serialización Determinista (Canonical JSON)
-    # Jason.encode! produce un string JSON.
-    # IMPORTANTE: Jason por defecto suele ser consistente, pero para blockchain real
-    # a veces se requiere ordenar las llaves manualmente. Para tu caso, Jason basta.
+    |> canonicalize()
     |> Jason.encode!()
-
-    # 4. Hashing (SHA256)
-    # Usamos la librería :crypto de Erlang (altamente optimizada)
     |> hash_string()
   end
 
-  # Función privada para hashear cualquier string
+  @doc """
+  Combina el hash del payload con el hash del bloque anterior para producir
+  el hash encadenado del bloque actual.
+  """
+  def chain_hash(payload_hash, prev_hash) do
+    :crypto.hash(:sha256, payload_hash <> prev_hash)
+    |> Base.encode16()
+  end
+
+  defp canonicalize(%_struct{} = struct), do: struct
+
+  defp canonicalize(%{} = map) do
+    map
+    |> Enum.map(fn {k, v} -> {to_string(k), canonicalize(v)} end)
+    |> Enum.sort_by(fn {k, _v} -> k end)
+    |> Jason.OrderedObject.new()
+  end
+
+  defp canonicalize(list) when is_list(list) do
+    Enum.map(list, &canonicalize/1)
+  end
+
+  defp canonicalize(other), do: other
+
   defp hash_string(data) do
     :crypto.hash(:sha256, data)
-    |> Base.encode16(case: :lower) # Retorna ej: "a1b2c3d4..."
+    |> Base.encode16(case: :lower)
   end
 end

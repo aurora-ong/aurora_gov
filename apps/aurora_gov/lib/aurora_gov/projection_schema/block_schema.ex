@@ -3,7 +3,16 @@ defmodule AuroraGov.Projector.Model.Block do
   import Ecto.Changeset
 
   @derive {Flop.Schema,
-           filterable: [:ou_id, :person_id, :event_type, :is_visible, :occurred_at, :hash],
+           filterable: [
+             :ou_id,
+             :person_id,
+             :entity_type,
+             :entity_id,
+             :event_type,
+             :is_visible,
+             :occurred_at,
+             :hash
+           ],
            sortable: [:index, :occurred_at],
            default_limit: 20,
            max_limit: 100,
@@ -27,6 +36,15 @@ defmodule AuroraGov.Projector.Model.Block do
     field :data, :map
     field :is_visible, :boolean, default: true
 
+    field :entity_type, :string
+    field :entity_id, :string
+    field :refs, :map, default: %{}
+    field :metadata, :map, default: %{}
+
+    # Campos virtuales hidratados por AuroraGov.Blockchain.Hydrator
+    field :entity, :any, virtual: true
+    field :hydrated_refs, :map, virtual: true, default: %{}
+
     belongs_to :ou, AuroraGov.Projector.Model.OU,
       foreign_key: :ou_id,
       type: :string,
@@ -36,11 +54,6 @@ defmodule AuroraGov.Projector.Model.Block do
       foreign_key: :person_id,
       type: :string,
       references: :person_id
-
-    belongs_to :proposal, AuroraGov.Projector.Model.Proposal,
-      foreign_key: :proposal_id,
-      type: :string,
-      references: :proposal_id
   end
 
   def changeset(entry, attrs) do
@@ -58,9 +71,11 @@ defmodule AuroraGov.Projector.Model.Block do
       :is_visible,
       :ou_id,
       :person_id,
-      :proposal_id
+      :entity_type,
+      :entity_id,
+      :refs,
+      :metadata
     ])
-    # Validamos lo mínimo para que exista un bloque válido
-    |> validate_required([:index, :hash, :prev_hash, :event_id, :data, :ou_id])
+    |> validate_required([:index, :hash, :prev_hash, :event_id, :event_type, :data, :occurred_at])
   end
 end

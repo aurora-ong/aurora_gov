@@ -1,72 +1,67 @@
 defmodule AuroraGov.Web.Live.Panel.Side.LastActivity do
-  alias AuroraGov.Event.MembershipPromoted
   use AuroraGov.Web, :live_component
   alias Phoenix.LiveView.AsyncResult
   alias AuroraGov.Context.BlockchainContext
+  alias AuroraGov.Web.Utils.ActivityPresenter
   require Logger
 
-  # Aliases para hacer el pattern matching más limpio
-  alias AuroraGov.Event.{
-    VoteEmited,
-    ProposalCreated,
-    OUCreated,
-    OURenamed,
-    OUGoalUpdated,
-    MembershipStarted,
-    MembershipPromoted,
-    MembershipDemoted,
-    MembershipRevoked,
-    PowerUpdated,
-    PersonRegistered,
-    ProposalExecuted,
-    ProposalConsumed,
-    PowerDelegationActivated,
-    PowerDelegationDeactivated,
-    ProjectCreated,
-    ProjectUpdated,
-    ProjectArchived,
-    ProjectTransferred,
-    TaskCreated,
-    TaskUpdated,
-    TaskAssigned,
-    TaskCompleted,
-    TaskAbandoned,
-    TaskCancelled,
-    TaskEvaluated,
-    ResourceCreated,
-    ResourceUpdated,
-    LedgerCreated,
-    TransactionRecorded,
-    OURoleCreated,
-    OURoleAssigned
-  }
-
-  alias AuroraGov.Projector.Model.{Person, OU, Proposal}
-
-  # 1. ACTUALIZACIÓN DE ESTADO: Añadimos paginación
   defmodule Context do
     defstruct activity_list: [], page: 1, has_more: true, loading_more: false
   end
 
   @impl true
   def mount(socket) do
-    {:ok, assign(socket, :context, AsyncResult.loading())}
+    socket =
+      socket
+      |> assign(:scope, "all")
+      |> assign(:context, AsyncResult.loading())
+
+    {:ok, socket}
   end
 
   @impl true
   def update(assigns, socket) do
     ou_id = assigns.app_context.current_ou_id
+    current_person = assigns.app_context.current_person
+    person_id = if current_person, do: current_person.person_id, else: nil
+
+    scope =
+      case socket.assigns[:scope] || "all" do
+        "me" when is_nil(person_id) -> "all"
+        other -> other
+      end
 
     socket =
       socket
       |> assign(assigns)
       |> assign(:ou_id, ou_id)
-      |> start_async(:load_initial, fn -> load_page(ou_id, 1) end)
+      |> assign(:current_person, current_person)
+      |> assign(:scope, scope)
+      |> assign(:context, AsyncResult.loading())
+      |> start_async(:load_initial, fn -> load_page(ou_id, 1, scope, person_id) end)
 
     {:ok, socket}
   end
 
-  # 3. MANEJO DEL EVENTO DE SCROLL
+  @impl true
+  def handle_event("update_filter", %{"filter" => "me"}, %{assigns: %{current_person: nil}} = socket) do
+    {:noreply, socket}
+  end
+
+  def handle_event("update_filter", %{"filter" => scope}, socket)
+      when scope in ["all", "ou", "me"] do
+    ou_id = socket.assigns.ou_id
+    person_id = if socket.assigns.current_person, do: socket.assigns.current_person.person_id, else: nil
+
+    socket =
+      socket
+      |> assign(:scope, scope)
+      |> assign(:context, AsyncResult.loading())
+      |> start_async(:load_initial, fn -> load_page(ou_id, 1, scope, person_id) end)
+
+    {:noreply, socket}
+  end
+
   @impl true
   def handle_event("load_more", _params, socket) do
     case socket.assigns.context do
@@ -76,10 +71,12 @@ defmodule AuroraGov.Web.Live.Panel.Side.LastActivity do
         socket = assign(socket, :context, AsyncResult.ok(%{ctx | loading_more: true}))
 
         ou_id = socket.assigns.ou_id
+        scope = socket.assigns.scope
+        person_id = if socket.assigns.current_person, do: socket.assigns.current_person.person_id, else: nil
 
         {:noreply,
          start_async(socket, :load_more_async, fn ->
-           load_page(ou_id, current_page + 1)
+           load_page(ou_id, current_page + 1, scope, person_id)
          end)}
 
       _ ->
@@ -87,12 +84,17 @@ defmodule AuroraGov.Web.Live.Panel.Side.LastActivity do
     end
   end
 
-  defp load_page(nil, _page), do: {[], 1, false}
+  defp load_page(ou_id, page, scope, person_id) do
+    opts =
+      case scope do
+        "ou" -> [scope: :ou]
+        "me" -> [scope: :all, person_id: person_id]
+        _ -> [scope: :all]
+      end
 
-  defp load_page(ou_id, page) do
     params = %{page: page, page_size: 10, order_by: [:index], order_directions: [:desc]}
 
-    case BlockchainContext.list_timeline(ou_id, params) do
+    case BlockchainContext.list_timeline(ou_id, params, opts) do
       {:ok, {blocks, meta}} ->
         has_more = meta.next_page != nil
         {blocks, page, has_more}
@@ -139,95 +141,153 @@ defmodule AuroraGov.Web.Live.Panel.Side.LastActivity do
   def render(assigns) do
     ~H"""
     <div id={@id} class="h-full">
-      <AuroraGov.Web.CoreComponents.side_panel_layout title="Última actividad" icon="fa-solid fa-clock-rotate-left" on_close="toggle_activity_panel">
-      <.async_result :let={context} assign={@context}>
-        <:loading>
-          <div class="flex justify-center p-8"><.loading_spinner size="double_large" /></div>
-        </:loading>
+      <AuroraGov.Web.CoreComponents.side_panel_layout
+        title="Última actividad"
+        icon="fa-solid fa-clock-rotate-left"
+        on_close="toggle_activity_panel"
+      >
+        <div class="mb-3">
+          <.filter_button_group
+            size="sm"
+            options={[
+              %{label: "Todo", value: "all"},
+              %{label: "Esta unidad", value: "ou"},
+              %{
+                label: "Mis eventos",
+                value: "me",
+                disabled: is_nil(@current_person),
+                title: if(is_nil(@current_person), do: "Inicia sesión para ver tus eventos")
+              }
+            ]}
+            selected={@scope}
+            on_select="update_filter"
+            phx_target={@myself}
+          />
+        </div>
 
-        <:failed :let={_error}>
-          <div class="text-center py-8 flex-1 flex flex-col justify-center items-center">
-            <i class="fa-solid fa-exclamation-triangle text-4xl text-gray-300 mb-4"></i>
-            <h3 class="text-lg font-medium text-gray-900 mb-2">No se pudo cargar</h3>
+        <.async_result :let={context} assign={@context}>
+          <:loading>
+            <div class="flex justify-center p-8"><.loading_spinner size="double_large" /></div>
+          </:loading>
 
-            <p class="text-gray-500 text-xs truncate max-w-xs">Cierra y vuelve a abrir el panel para reintentar.</p>
-          </div>
-        </:failed>
+          <:failed :let={_error}>
+            <div class="text-center py-8 flex-1 flex flex-col justify-center items-center">
+              <i class="fa-solid fa-exclamation-triangle text-4xl text-gray-300 mb-4"></i>
+              <h3 class="text-lg font-medium text-gray-900 mb-2">No se pudo cargar</h3>
 
-        <div
-          id="activity-scroll-container"
-          class="flex flex-col gap-3 pr-1"
-        >
-          <%= if Enum.empty?(context.activity_list) do %>
-            <div class="text-gray-500 text-sm italic p-3 text-center border border-dashed rounded bg-gray-50">
-              No hay actividad reciente en esta organización.
+              <p class="text-gray-500 text-xs truncate max-w-xs">
+                Cierra y vuelve a abrir el panel para reintentar.
+              </p>
             </div>
-          <% else %>
-            <%= for block <- context.activity_list do %>
-              <.activity_link to={render_link(block)}>
+          </:failed>
+
+          <div id="activity-scroll-container" class="flex flex-col gap-3 pr-1">
+            <%= if Enum.empty?(context.activity_list) do %>
+              <div class="text-gray-500 text-sm italic p-4 text-center border border-dashed rounded-lg bg-gray-50">
+                <%= case @scope do %>
+                  <% "ou" -> %>
+                    No hay actividad reciente en esta unidad.
+                  <% "me" -> %>
+                    No tienes eventos registrados todavía.
+                  <% _ -> %>
+                    No hay actividad registrada todavía.
+                <% end %>
+              </div>
+            <% else %>
+              <%= for block <- context.activity_list do %>
+                <% item = ActivityPresenter.present(block, @ou_id) %>
                 <div
                   id={"block-#{block.index}"}
-                  class={["bg-white rounded-lg shadow-sm p-3 border border-gray-200 transition hover:shadow-md hover:border-aurora_blue_light/40 relative group", render_link(block) != "" && "cursor-pointer"]}
+                  class="bg-white rounded-lg shadow-sm border border-gray-200 transition hover:shadow-md hover:border-aurora_blue_light/40 relative group overflow-hidden"
                 >
-                  <div class="absolute left-0 top-0.5 bottom-0.5 w-1 rounded-r bg-gray-300 group-hover:bg-aurora_blue_light">
-                  </div>
+                  <div class={["absolute left-0 top-0 bottom-0 w-1", item.accent_class]}></div>
 
-                  <div class="pl-2 flex items-start justify-between gap-2">
-                    <div class="flex-1 min-w-0">
-                      <div class="flex items-center gap-2 mb-1">
-                        <span class="text-xs text-gray-400 font-mono">
-                          {format_date(block.occurred_at)}
-                        </span>
-                        <span class="text-xs px-1.5 py-0.5 rounded-full font-medium bg-gray-100 text-gray-600 opacity-0 group-hover:opacity-100 group-hover:text-aurora_blue_light transition-colors">
-                          {humanize_event_type(block)}
-                        </span>
+                  <.activity_link to={item.link}>
+                    <div class="p-3 pl-3.5 flex items-start justify-between gap-2.5">
+                      <div class={[
+                        "w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 text-xs",
+                        item.icon_class
+                      ]}>
+                        <i class={item.icon}></i>
                       </div>
 
-                      <div class="text-sm text-gray-800 font-medium leading-tight line-clamp-3">
-                        {render_description(block)}
+                      <div class="flex-1 min-w-0">
+                        <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                          <span class="text-[11px] font-semibold text-gray-700">
+                            {item.label}
+                          </span>
+                          <span class="text-[11px] text-gray-400 font-mono">
+                            · {format_date(block.occurred_at)}
+                          </span>
+                          <span
+                            :if={@scope != "ou" && item.ou_name}
+                            class="text-[10px] px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-medium truncate max-w-[140px]"
+                            title={item.ou_name}
+                          >
+                            <i class="fa-solid fa-sitemap text-[9px] mr-0.5 text-gray-400"></i>
+                            {item.ou_name}
+                          </span>
+                        </div>
+
+                        <div class="text-sm text-gray-800 font-medium leading-snug line-clamp-3">
+                          {item.description}
+                        </div>
+                      </div>
+
+                      <div class="flex flex-col items-end gap-0.5 shrink-0">
+                        <span
+                          class="text-[11px] font-semibold font-mono px-1 text-gray-500 group-hover:text-aurora_blue_light transition-colors bg-gray-50 border rounded-sm"
+                          title="Block Height"
+                        >
+                          #{block.index}
+                        </span>
+                        <span
+                          class="text-[10px] font-mono px-1 text-gray-400 group-hover:text-aurora_blue_light transition-colors bg-gray-50 border rounded-sm"
+                          title={String.downcase(block.hash)}
+                        >
+                          {String.slice(String.downcase(block.hash), 0..7)}
+                        </span>
                       </div>
                     </div>
+                  </.activity_link>
 
-                    <div class="flex flex-col items-end gap-0.5">
-                      <span
-                        class="text-xs font-semibold font-mono px-1 text-gray-600 group-hover:text-aurora_blue_light transition-colors bg-gray-50 border rounded-sm"
-                        title="Block Height"
-                      >
-                        #{block.index}
-                      </span>
-                      <span
-                        class="text-xs font-semibold font-mono px-1 text-gray-600 group-hover:text-aurora_blue_light transition-colors bg-gray-50 border rounded-sm"
-                        title={String.downcase(block.hash)}
-                      >
-                        {String.slice(String.downcase(block.hash), 0..9)}
-                      </span>
-                    </div>
+                  <div
+                    :if={item.proposal_ref}
+                    class="px-3.5 py-1.5 bg-purple-50/50 border-t border-purple-100/70 flex items-center gap-1.5 text-[11px] text-purple-700"
+                  >
+                    <i class="fa-solid fa-hand text-[10px] text-purple-500 shrink-0"></i>
+                    <span class="text-purple-600/80 shrink-0">Vía propuesta:</span>
+                    <.link
+                      patch={item.proposal_ref.link}
+                      class="font-semibold hover:underline truncate"
+                    >
+                      {item.proposal_ref.title}
+                    </.link>
                   </div>
                 </div>
-              </.activity_link>
-            <% end %>
+              <% end %>
 
-            <div
-              :if={context.has_more}
-              id="infinite-scroll-sentinel"
-              phx-hook="InfiniteScroll"
-              phx-target={@myself}
-              class="h-4 w-full"
-            >
-              <.loading_spinner size="small" />
-            </div>
-          <% end %>
-        </div>
-      </.async_result>
+              <div
+                :if={context.has_more}
+                id="infinite-scroll-sentinel"
+                phx-hook="InfiniteScroll"
+                phx-target={@myself}
+                class="h-4 w-full"
+              >
+                <.loading_spinner size="small" />
+              </div>
+            <% end %>
+          </div>
+        </.async_result>
       </AuroraGov.Web.CoreComponents.side_panel_layout>
     </div>
     """
   end
 
-  attr :to, :string, required: true
+  attr :to, :string, default: nil
   slot :inner_block, required: true
 
-  defp activity_link(%{to: ""} = assigns) do
+  defp activity_link(%{to: to} = assigns) when is_nil(to) or to == "" do
     ~H"""
     <div>{render_slot(@inner_block)}</div>
     """
@@ -235,7 +295,7 @@ defmodule AuroraGov.Web.Live.Panel.Side.LastActivity do
 
   defp activity_link(assigns) do
     ~H"""
-    <.link navigate={@to}>{render_slot(@inner_block)}</.link>
+    <.link patch={@to} class="block cursor-pointer">{render_slot(@inner_block)}</.link>
     """
   end
 
@@ -247,232 +307,5 @@ defmodule AuroraGov.Web.Live.Panel.Side.LastActivity do
         Enum.at(~w(ene feb mar abr may jun jul ago sep oct nov dic), month - 1)
       end
     )
-  end
-
-  defp render_description(%{
-         data: %PowerDelegationActivated{
-           power_id: power_id
-         },
-         person: %Person{person_name: person_name},
-         ou: %OU{ou_name: ou_name}
-       }) do
-    "#{person_name} ha delegado su poder #{power_id} en #{ou_name}"
-  end
-
-  defp render_description(%{
-         data: %PowerDelegationDeactivated{
-           power_id: power_id
-         },
-         person: %Person{person_name: person_name},
-         ou: %OU{ou_name: ou_name}
-       }) do
-    "#{person_name} ha dejado de delegar su poder #{power_id} en #{ou_name}"
-  end
-
-  defp render_description(%{
-         data: %VoteEmited{vote_value: val},
-         person: %Person{person_name: person_name},
-         proposal: %Proposal{proposal_title: proposal_title}
-       }) do
-    vote_text =
-      case val do
-        1 -> "a favor"
-        0 -> "se abstuvo"
-        -1 -> "en contra"
-        _ -> "votó"
-      end
-
-    "#{person_name} votó #{vote_text} en \"#{truncate(proposal_title, 50)}\""
-  end
-
-  defp render_description(%{
-         data: %ProposalCreated{proposal_title: title},
-         ou: %OU{ou_name: ou_name}
-       }) do
-    "Nueva propuesta \"#{title}\" publicada en #{ou_name}"
-  end
-
-  defp render_description(%{data: %ProposalExecuted{proposal_id: proposal_id}}) do
-    "Propuesta #{proposal_id} fue ejecutada."
-  end
-
-  defp render_description(%{
-         data: %ProposalConsumed{proposal_id: proposal_id, proposal_execution_result: "success"}
-       }) do
-    "La propuesta #{proposal_id} fue consumida con éxito."
-  end
-
-  defp render_description(%{
-         data: %ProposalConsumed{proposal_id: proposal_id, proposal_execution_result: "failed"}
-       }) do
-    "La propuesta #{proposal_id} fue consumida con error."
-  end
-
-  defp render_description(%{data: %OURenamed{ou_name: name}}) do
-    "La unidad ha sido renombrada a '#{name}'"
-  end
-
-  defp render_description(%{data: %OUGoalUpdated{}}) do
-    "El objetivo de la unidad ha sido actualizado."
-  end
-
-  defp render_description(%{data: %OUCreated{ou_id: ou_id, ou_name: name}}) do
-    "Se ha creado una nueva unidad #{name} (#{ou_id})"
-  end
-
-  defp render_description(%{
-         data: %MembershipStarted{},
-         person: %Person{person_name: person_name},
-         ou: %OU{ou_name: ou_name}
-       }) do
-    "#{person_name} ha iniciado una membresia en #{ou_name}"
-  end
-
-  defp render_description(%{
-         data: %MembershipPromoted{membership_rank: membership_rank, ou_id: _ou_id},
-         person: %Person{person_name: person_name},
-         ou: %OU{ou_name: ou_name}
-       }) do
-    "#{person_name} ahora es #{membership_rank} en #{ou_name}"
-  end
-
-  defp render_description(%{
-         data: %MembershipDemoted{membership_rank: membership_rank, ou_id: _ou_id},
-         person: %Person{person_name: person_name},
-         ou: %OU{ou_name: ou_name}
-       }) do
-    "#{person_name} fue degradado a #{membership_rank} en #{ou_name}"
-  end
-
-  defp render_description(%{
-         data: %MembershipRevoked{person_id: _person_id, ou_id: _ou_id},
-         person: %Person{person_name: person_name},
-         ou: %OU{ou_name: ou_name}
-       }) do
-    "#{person_name} ha sido expulsado de #{ou_name}"
-  end
-
-  defp render_description(%{
-         data: %PowerUpdated{power_id: power_id, power_value: val, ou_id: _ou_id},
-         ou: %OU{ou_name: ou_name},
-         person: %Person{person_name: person_name}
-       }) do
-    "#{person_name} actualizó su poder #{power_id} de voto en #{ou_name} a #{val} puntos"
-  end
-
-  defp render_description(%{data: %PersonRegistered{person_name: person_name}}) do
-    "#{person_name} se ha registrado"
-  end
-
-  defp render_description(%{data: %ProjectCreated{name: name}}) do
-    "Proyecto '#{name}' ha sido creado."
-  end
-
-  defp render_description(%{data: %ProjectUpdated{name: name}}) do
-    "Proyecto '#{name}' actualizado."
-  end
-
-  defp render_description(%{data: %ProjectArchived{}}) do
-    "Proyecto archivado."
-  end
-
-  defp render_description(%{data: %ProjectTransferred{}}) do
-    "Proyecto transferido a otra unidad."
-  end
-
-  defp render_description(%{data: %TaskCreated{name: name}}) do
-    "Nueva tarea '#{name}' creada."
-  end
-
-  defp render_description(%{data: %TaskUpdated{name: name}}) do
-    "Tarea '#{name}' actualizada."
-  end
-
-  defp render_description(%{data: %TaskAssigned{}}) do
-    "Una tarea fue asignada a un miembro."
-  end
-
-  defp render_description(%{data: %TaskCompleted{}}) do
-    "Una tarea fue completada exitosamente."
-  end
-
-  defp render_description(%{data: %TaskAbandoned{}}) do
-    "Una tarea fue abandonada."
-  end
-
-  defp render_description(%{data: %TaskCancelled{}}) do
-    "Una tarea fue cancelada."
-  end
-
-  defp render_description(%{data: %TaskEvaluated{}}) do
-    "Una tarea fue evaluada."
-  end
-
-  defp render_description(%{data: %ResourceCreated{name: name}}) do
-    "Nuevo recurso contable '#{name}' creado."
-  end
-
-  defp render_description(%{data: %ResourceUpdated{name: name}}) do
-    "Recurso '#{name}' actualizado."
-  end
-
-  defp render_description(%{data: %LedgerCreated{name: name}}) when is_binary(name) and name != "" do
-    "Nueva cuenta contable '#{name}' creada."
-  end
-
-  defp render_description(%{data: %LedgerCreated{}}) do
-    "Se ha aperturado una nueva cuenta contable."
-  end
-
-  defp render_description(%{data: %TransactionRecorded{}}) do
-    "Transacción registrada en el libro mayor."
-  end
-
-  defp render_description(%{
-         data: %OURoleCreated{role_name: role_name},
-         ou: %OU{ou_name: ou_name}
-       }) do
-    "Nuevo rol '#{role_name}' creado en #{ou_name}."
-  end
-
-  defp render_description(%{
-         data: %OURoleAssigned{person_id: person_id}
-       }) do
-    "Un rol fue asignado a #{person_id}."
-  end
-
-  defp render_description(%{data: %{__struct__: _} = data}) do
-    Map.get(data, :name) || Map.get(data, :title) || ""
-  end
-
-  defp render_description(%{data: %{} = data}) do
-    data["proposal_title"] || data["ou_name"] || "Evento registrado"
-  end
-
-  defp render_description(_), do: "Información no disponible"
-
-  defp render_link(%{data: %VoteEmited{proposal_id: proposal_id}}),
-    do: ~p"/app/proposals/#{proposal_id}"
-
-  defp render_link(%{data: %ProposalCreated{proposal_id: proposal_id}}),
-    do: ~p"/app/proposals/#{proposal_id}"
-
-  defp render_link(%{data: %ProposalExecuted{proposal_id: proposal_id}}),
-    do: ~p"/app/proposals/#{proposal_id}"
-
-  defp render_link(%{data: %ProposalConsumed{proposal_id: proposal_id}}),
-    do: ~p"/app/proposals/#{proposal_id}"
-
-  defp render_link(_), do: ""
-
-  defp humanize_event_type(block) do
-    block.event_type
-    |> String.split(".")
-    |> List.last()
-    |> String.replace("Event", "")
-  end
-
-  defp truncate(text, len) do
-    if String.length(text) > len, do: String.slice(text, 0, len) <> "...", else: text
   end
 end

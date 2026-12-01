@@ -6,54 +6,88 @@ defmodule AuroraGov.Blockchain.Projector do
     consistency: :strong
 
   require Logger
-  alias AuroraGov.Projector.Repo
-  alias AuroraGov.Blockchain.Hasher
+  import Ecto.Query
+
+  alias AuroraGov.Blockchain.{EventMeta, Hasher}
   alias AuroraGov.Projector.Model.Block
 
-  project(%_struct{} = event, metadata, fn multi ->
-    last_entry = Repo.one(from c in Block, order_by: [desc: c.index], limit: 1)
-    {prev_hash, new_index} = get_chain_link(last_entry)
-    Logger.info("Proyectando nuevo hash")
-
-    payload_hash = Hasher.hash_event(event)
-    current_hash = :crypto.hash(:sha256, payload_hash <> prev_hash) |> Base.encode16()
-
-    # is_visible = event.__struct__ in @timeline_events
-
-    entry = %Block{
-      index: new_index,
-      hash: current_hash,
-      prev_hash: prev_hash,
-      event_id: metadata.event_id,
-      # is_visible: is_visible,
-      ou_id: extract_ou_id(event),
-      person_id: extract_person_id(event),
-      proposal_id: extract_proposal_id(event),
-      event_type: Atom.to_string(event.__struct__),
-      data: Map.from_struct(event),
-      correlation_id: metadata.correlation_id,
-      causation_id: metadata.causation_id,
-      occurred_at: metadata.created_at
-    }
-
-    Ecto.Multi.insert(multi, :chain_insert, entry)
-  end)
-
   @genesis_hash String.duplicate("0", 64)
+
+  project(%_struct{} = event, metadata, fn multi ->
+    extracted = EventMeta.extract(event)
+    redacted_fields = Map.get(extracted, :redacted_fields, [])
+
+    sanitized_data =
+      event
+      |> Map.from_struct()
+      |> Map.drop([:__meta__, :__struct__ | redacted_fields])
+
+    ou_id = Map.get(extracted, :ou_id) || meta_string(metadata, "ou_id")
+    person_id = Map.get(extracted, :person_id) || meta_string(metadata, "person_id")
+    proposal_id_from_meta = meta_string(metadata, "proposal_id")
+
+    refs =
+      extracted
+      |> Map.get(:refs, %{})
+      |> maybe_put_ref("proposal_id", proposal_id_from_meta)
+
+    clean_metadata = build_clean_metadata(metadata)
+    payload_hash = Hasher.hash_event(sanitized_data)
+
+    Ecto.Multi.run(multi, :chain_insert, fn repo, _changes ->
+      last_entry = repo.one(from c in Block, order_by: [desc: c.index], limit: 1)
+      {prev_hash, new_index} = get_chain_link(last_entry)
+
+      current_hash = Hasher.chain_hash(payload_hash, prev_hash)
+
+      entry = %Block{
+        index: new_index,
+        hash: current_hash,
+        prev_hash: prev_hash,
+        event_id: metadata.event_id,
+        event_type: Atom.to_string(event.__struct__),
+        occurred_at: metadata.created_at,
+        correlation_id: metadata.correlation_id,
+        causation_id: metadata.causation_id,
+        is_visible: Map.get(extracted, :is_visible, true),
+        ou_id: ou_id,
+        person_id: person_id,
+        entity_type: Map.get(extracted, :entity_type),
+        entity_id: Map.get(extracted, :entity_id),
+        refs: refs,
+        metadata: clean_metadata,
+        data: sanitized_data
+      }
+
+      repo.insert(entry)
+    end)
+  end)
 
   defp get_chain_link(nil), do: {@genesis_hash, 1}
   defp get_chain_link(entry), do: {entry.hash, entry.index + 1}
 
-  defp extract_ou_id(%{proposal_ou_end_id: id}) when is_binary(id), do: id
-  defp extract_ou_id(%{ou_id: id}) when is_binary(id), do: id
+  defp meta_string(metadata, key) when is_map(metadata) do
+    val = Map.get(metadata, key) || Map.get(metadata, String.to_atom(key))
+    if is_binary(val) and val != "", do: val, else: nil
+  end
 
-  defp extract_ou_id(_event), do: ""
+  defp meta_string(_, _), do: nil
 
-  defp extract_person_id(%{person_id: id}), do: id
+  defp maybe_put_ref(refs, _key, nil), do: refs
+  defp maybe_put_ref(refs, _key, ""), do: refs
+  defp maybe_put_ref(refs, key, val), do: Map.put_new(refs, key, val)
 
-  defp extract_person_id(_event), do: ""
+  defp build_clean_metadata(metadata) when is_map(metadata) do
+    %{
+      "proposal_id" => meta_string(metadata, "proposal_id"),
+      "person_id" => meta_string(metadata, "person_id"),
+      "ou_id" => meta_string(metadata, "ou_id"),
+      "stream_id" => meta_string(metadata, "stream_id"),
+      "stream_version" => Map.get(metadata, :stream_version)
+    }
+    |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+    |> Map.new()
+  end
 
-  defp extract_proposal_id(%{proposal_id: id}), do: id
-
-  defp extract_proposal_id(_event), do: ""
+  defp build_clean_metadata(_), do: %{}
 end
