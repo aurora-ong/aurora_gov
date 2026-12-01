@@ -1,5 +1,14 @@
 defmodule AuroraGov.Aggregate.OU do
-  defstruct [:ou_id, :ou_status, :ou_membership, :ou_power, :ou_power_delegation, :ou_roles, :ou_projects]
+  defstruct [
+    :ou_id,
+    :ou_status,
+    :ou_membership,
+    :ou_power,
+    :ou_power_delegation,
+    :ou_roles,
+    :ou_projects,
+    :ou_agreements
+  ]
 
   defmodule Membership do
     defstruct [:membership_rank]
@@ -40,7 +49,10 @@ defmodule AuroraGov.Aggregate.OU do
     TaskCompleted,
     TaskAbandoned,
     TaskCancelled,
-    TaskEvaluated
+    TaskEvaluated,
+    AgreementEnacted,
+    AgreementUpdated,
+    AgreementRepealed
   }
 
   # State mutators
@@ -58,7 +70,8 @@ defmodule AuroraGov.Aggregate.OU do
       ou_power: %{},
       ou_power_delegation: %{},
       ou_roles: %{},
-      ou_projects: %{}
+      ou_projects: %{},
+      ou_agreements: %{}
     }
   end
 
@@ -382,6 +395,49 @@ defmodule AuroraGov.Aggregate.OU do
       Map.put(p, :tasks, updated_tasks)
     end)
     %OU{ou | ou_projects: updated_projects}
+  end
+
+  def apply(%OU{} = ou, %AgreementEnacted{} = event) do
+    agreements = ou.ou_agreements || %{}
+
+    new_agreement = %{
+      agreement_id: event.agreement_id,
+      title: event.title,
+      valid_from: event.valid_from,
+      valid_until: event.valid_until,
+      body: event.body,
+      version: event.version || 1,
+      status: :active
+    }
+
+    %OU{ou | ou_agreements: Map.put(agreements, event.agreement_id, new_agreement)}
+  end
+
+  def apply(%OU{} = ou, %AgreementUpdated{} = event) do
+    agreements = ou.ou_agreements || %{}
+
+    updated_agreements =
+      Map.update!(agreements, event.agreement_id, fn a ->
+        a
+        |> Map.put(:title, event.title)
+        |> Map.put(:valid_from, event.valid_from)
+        |> Map.put(:valid_until, event.valid_until)
+        |> Map.put(:body, event.body)
+        |> Map.put(:version, event.version || (Map.get(a, :version) || 1) + 1)
+      end)
+
+    %OU{ou | ou_agreements: updated_agreements}
+  end
+
+  def apply(%OU{} = ou, %AgreementRepealed{} = event) do
+    agreements = ou.ou_agreements || %{}
+
+    updated_agreements =
+      Map.update!(agreements, event.agreement_id, fn a ->
+        Map.put(a, :status, :repealed)
+      end)
+
+    %OU{ou | ou_agreements: updated_agreements}
   end
 
 

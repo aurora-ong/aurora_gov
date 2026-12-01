@@ -148,6 +148,96 @@
   .phx-disconnected #connection-status-disconnected {
     display: flex !important;
   }
+
+  /* MARKDOWN CONTENT */
+
+  .aurora-markdown {
+    @apply text-sm text-gray-800 leading-relaxed break-words;
+  }
+
+  .aurora-markdown > *:first-child {
+    @apply mt-0;
+  }
+
+  .aurora-markdown > *:last-child {
+    @apply mb-0;
+  }
+
+  .aurora-markdown h1 {
+    @apply text-xl font-bold text-gray-900 mt-5 mb-2.5 pb-1 border-b border-gray-200;
+  }
+
+  .aurora-markdown h2 {
+    @apply text-lg font-bold text-gray-900 mt-4 mb-2;
+  }
+
+  .aurora-markdown h3 {
+    @apply text-base font-semibold text-gray-900 mt-3.5 mb-1.5;
+  }
+
+  .aurora-markdown h4 {
+    @apply text-sm font-semibold text-gray-800 mt-3 mb-1;
+  }
+
+  .aurora-markdown p {
+    @apply my-2.5;
+  }
+
+  .aurora-markdown ul {
+    @apply list-disc pl-5 my-2.5 space-y-1;
+  }
+
+  .aurora-markdown ol {
+    @apply list-decimal pl-5 my-2.5 space-y-1;
+  }
+
+  .aurora-markdown li > p {
+    @apply my-1;
+  }
+
+  .aurora-markdown blockquote {
+    @apply border-l-4 border-aurora_orange/60 bg-orange-50/40 pl-3.5 py-2 my-3 text-gray-700 italic rounded-r-lg;
+  }
+
+  .aurora-markdown strong {
+    @apply font-bold text-gray-900;
+  }
+
+  .aurora-markdown em {
+    @apply italic;
+  }
+
+  .aurora-markdown a {
+    @apply text-aurora_blue_light underline hover:text-aurora_orange transition-colors;
+  }
+
+  .aurora-markdown code {
+    @apply font-mono text-xs bg-gray-100 text-gray-800 px-1.5 py-0.5 rounded;
+  }
+
+  .aurora-markdown pre {
+    @apply bg-gray-900 text-gray-100 rounded-lg p-3.5 my-3 overflow-x-auto text-xs;
+  }
+
+  .aurora-markdown pre code {
+    @apply bg-transparent text-inherit p-0;
+  }
+
+  .aurora-markdown hr {
+    @apply my-4 h-px bg-gray-200 border-0;
+  }
+
+  .aurora-markdown table {
+    @apply w-full border-collapse my-3 text-xs;
+  }
+
+  .aurora-markdown th {
+    @apply bg-gray-50 border border-gray-200 px-3 py-2 text-left font-semibold text-gray-700;
+  }
+
+  .aurora-markdown td {
+    @apply border border-gray-200 px-3 py-2 text-gray-700;
+  }
 }
 
 

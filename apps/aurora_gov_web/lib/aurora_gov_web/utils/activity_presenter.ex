@@ -42,7 +42,10 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
     ResourceCreated,
     ResourceUpdated,
     LedgerCreated,
-    TransactionRecorded
+    TransactionRecorded,
+    AgreementEnacted,
+    AgreementUpdated,
+    AgreementRepealed
   }
 
   alias AuroraGov.Projector.Model.{
@@ -53,7 +56,8 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
     Project,
     Task,
     Resource,
-    Ledger
+    Ledger,
+    Agreement
   }
 
   @doc """
@@ -290,6 +294,20 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
     "Transacción contable registrada#{ledger_part}#{res_part}."
   end
 
+  # --- Acuerdos ---
+  defp build_description(%{data: %AgreementEnacted{title: title}} = block) do
+    "Se promulgó el acuerdo «#{truncate(title, 60)}» en #{ou_label(block)}."
+  end
+
+  defp build_description(%{data: %AgreementUpdated{title: title, version: version}} = block) do
+    ver_str = if version, do: " (v#{version})", else: ""
+    "Se actualizó el acuerdo «#{truncate(title, 60)}»#{ver_str} en #{ou_label(block)}."
+  end
+
+  defp build_description(%{data: %AgreementRepealed{}} = block) do
+    "Se derogó el acuerdo «#{agreement_label(block)}» en #{ou_label(block)}."
+  end
+
   # --- Fallbacks ---
   defp build_description(%{data: %{__struct__: _} = data}) do
     Map.get(data, :title) || Map.get(data, :name) || "Evento registrado"
@@ -342,6 +360,9 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
   defp event_label(%{data: %ResourceUpdated{}}), do: "Recurso actualizado"
   defp event_label(%{data: %LedgerCreated{}}), do: "Cuenta creada"
   defp event_label(%{data: %TransactionRecorded{}}), do: "Transacción"
+  defp event_label(%{data: %AgreementEnacted{}}), do: "Acuerdo promulgado"
+  defp event_label(%{data: %AgreementUpdated{}}), do: "Acuerdo actualizado"
+  defp event_label(%{data: %AgreementRepealed{}}), do: "Acuerdo derogado"
 
   defp event_label(%{event_type: event_type}) when is_binary(event_type) do
     event_type |> String.split(".") |> List.last()
@@ -422,6 +443,15 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
     }
   end
 
+  defp event_style(%struct{})
+       when struct in [AgreementEnacted, AgreementUpdated, AgreementRepealed] do
+    %{
+      icon: "fa-solid fa-handshake-simple",
+      accent: "bg-teal-500",
+      icon_bg: "bg-teal-50 text-teal-700"
+    }
+  end
+
   defp event_style(_) do
     %{icon: "fa-solid fa-circle-dot", accent: "bg-gray-300", icon_bg: "bg-gray-100 text-gray-500"}
   end
@@ -441,6 +471,9 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
 
   defp build_link(%{entity_type: "ledger", entity_id: id}, ctx_ou) when is_binary(id),
     do: with_context("/app/ledger/#{URI.encode_www_form(id)}", ctx_ou)
+
+  defp build_link(%{entity_type: "agreement", entity_id: id}, ctx_ou) when is_binary(id),
+    do: with_context("/app/agreements/#{URI.encode_www_form(id)}", ctx_ou)
 
   defp build_link(%{entity_type: "person", entity_id: id}, ctx_ou) when is_binary(id),
     do: with_context("/app/members/#{URI.encode_www_form(id)}", ctx_ou)
@@ -553,6 +586,14 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
   defp ledger_label(%{entity: %Ledger{name: name}}) when is_binary(name) and name != "", do: name
   defp ledger_label(%{entity_id: id}) when is_binary(id), do: id
   defp ledger_label(_), do: "la cuenta"
+
+  defp agreement_label(%{entity: %Agreement{title: title}})
+       when is_binary(title) and title != "" do
+    truncate(title, 60)
+  end
+
+  defp agreement_label(%{entity_id: id}) when is_binary(id), do: id
+  defp agreement_label(_), do: "el acuerdo"
 
   defp power_name(power_id) when is_binary(power_id) do
     case GovPowerContext.get_gov_power(power_id) do

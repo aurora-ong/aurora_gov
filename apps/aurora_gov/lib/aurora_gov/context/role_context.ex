@@ -16,6 +16,16 @@ defmodule AuroraGov.Context.RoleContext do
         status -> where(query, [r], r.status == ^status)
       end
 
+    query =
+      case Map.get(params, "search") do
+        search when is_binary(search) and search != "" ->
+          term = "%#{String.trim(search)}%"
+          where(query, [r], ilike(r.role_name, ^term) or ilike(r.role_description, ^term))
+
+        _ ->
+          query
+      end
+
     Flop.validate_and_run(query, params, for: OURole)
   end
 

@@ -8,6 +8,7 @@ defmodule AuroraGov.Web.Live.Panel.Roles do
     socket =
       socket
       |> assign(:filter, "active")
+      |> assign(:search, "")
       |> assign(current_page: 1, total_pages: 0, total_count: 0)
       |> assign(:sort_by, :created_at)
       |> assign(:sort_order, :desc)
@@ -64,7 +65,8 @@ defmodule AuroraGov.Web.Live.Panel.Roles do
       "page" => socket.assigns.current_page,
       "order_by" => [socket.assigns.sort_by],
       "order_directions" => [socket.assigns.sort_order],
-      "status" => socket.assigns[:filter] || "active"
+      "status" => socket.assigns[:filter] || "active",
+      "search" => socket.assigns[:search] || ""
     }
 
     socket
@@ -117,10 +119,19 @@ defmodule AuroraGov.Web.Live.Panel.Roles do
   end
 
   @impl true
+  def handle_event("search", %{"search" => query}, socket) do
+    {:noreply,
+     socket
+     |> assign(:search, query)
+     |> assign(:current_page, 1)
+     |> load_roles()}
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
     <div class="w-full h-full">
-      <div class="flex w-full min-h-12 flex-row justify-between items-center gap-3 mb-5">
+      <div class="flex w-full min-h-12 flex-wrap sm:flex-nowrap justify-between items-center gap-3 mb-5">
         <.filter_button_group
           options={[
             %{label: "Todos", value: "all"},
@@ -131,7 +142,13 @@ defmodule AuroraGov.Web.Live.Panel.Roles do
           on_select="update_filter"
           phx_target={@myself}
         />
-        <div class="flex flex-row items-center gap-2 sm:gap-3 shrink-0">
+        <div class="flex flex-row items-center gap-2 sm:gap-3 w-full sm:w-auto justify-end">
+          <.search_box
+            value={@search}
+            placeholder="Buscar roles..."
+            phx_target={@myself}
+          />
+
           <.action_dropdown id="roles-actions">
             <:item
               icon="fa-solid fa-plus"

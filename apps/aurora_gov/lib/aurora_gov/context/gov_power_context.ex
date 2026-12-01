@@ -31,7 +31,10 @@ defmodule AuroraGov.Context.GovPowerContext do
     Elixir.AuroraGov.Command.CreateResource,
     Elixir.AuroraGov.Command.UpdateResource,
     Elixir.AuroraGov.Command.CreateLedger,
-    Elixir.AuroraGov.Command.RecordTransaction
+    Elixir.AuroraGov.Command.RecordTransaction,
+    Elixir.AuroraGov.Command.EnactAgreement,
+    Elixir.AuroraGov.Command.UpdateAgreement,
+    Elixir.AuroraGov.Command.RepealAgreement
   ]
 
   def list_gov_power do

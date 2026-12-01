@@ -2,13 +2,16 @@ defmodule AuroraGov.Web.Utils.ActivityPresenterTest do
   use ExUnit.Case, async: true
 
   alias AuroraGov.Web.Utils.ActivityPresenter
-  alias AuroraGov.Projector.Model.{Block, Person, OU, Proposal, Project, Task, OURole, Ledger, Resource}
+  alias AuroraGov.Projector.Model.{Block, Person, OU, Proposal, Project, Task, OURole, Ledger, Resource, Agreement}
   alias AuroraGov.Event.{
     VoteEmited,
     TaskCompleted,
     OURoleAssigned,
     ProjectCreated,
-    TransactionRecorded
+    TransactionRecorded,
+    AgreementEnacted,
+    AgreementUpdated,
+    AgreementRepealed
   }
 
   test "presents VoteEmited using hydrated proposal entity and navigates to proposal" do
@@ -113,5 +116,42 @@ defmodule AuroraGov.Web.Utils.ActivityPresenterTest do
     tx_item = ActivityPresenter.present(tx_block, "root")
     assert tx_item.description == "Transacción contable registrada entre «Caja» y «Fondo» (Pesos)."
     assert tx_item.link == "/app/ledger/led_a?context=root"
+  end
+
+  test "presents agreement lifecycle events with link and proposal ref" do
+    enacted_block = %Block{
+      entity_type: "agreement",
+      entity_id: "agr_1",
+      ou_id: "root",
+      ou: %OU{ou_id: "root", ou_name: "Raíz"},
+      entity: %Agreement{agreement_id: "agr_1", title: "Estatuto Base"},
+      refs: %{"agreement_id" => "agr_1", "proposal_id" => "prop_1"},
+      hydrated_refs: %{proposal: %Proposal{proposal_id: "prop_1", proposal_title: "Aprobar Estatuto"}},
+      data: %AgreementEnacted{ou_id: "root", agreement_id: "agr_1", title: "Estatuto Base", version: 1}
+    }
+
+    enacted = ActivityPresenter.present(enacted_block, "root")
+    assert enacted.label == "Acuerdo promulgado"
+    assert enacted.description == "Se promulgó el acuerdo «Estatuto Base» en Raíz."
+    assert enacted.link == "/app/agreements/agr_1?context=root"
+    assert enacted.proposal_ref.title == "Aprobar Estatuto"
+
+    updated_block = %{
+      enacted_block
+      | data: %AgreementUpdated{ou_id: "root", agreement_id: "agr_1", title: "Estatuto Base", version: 2}
+    }
+
+    updated = ActivityPresenter.present(updated_block, "root")
+    assert updated.label == "Acuerdo actualizado"
+    assert updated.description == "Se actualizó el acuerdo «Estatuto Base» (v2) en Raíz."
+
+    repealed_block = %{
+      enacted_block
+      | data: %AgreementRepealed{ou_id: "root", agreement_id: "agr_1"}
+    }
+
+    repealed = ActivityPresenter.present(repealed_block, "root")
+    assert repealed.label == "Acuerdo derogado"
+    assert repealed.description == "Se derogó el acuerdo «Estatuto Base» en Raíz."
   end
 end

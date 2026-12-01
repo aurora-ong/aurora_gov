@@ -28,7 +28,7 @@ defmodule AuroraGov.Web.Live.Panel do
         app_context: %AppContext{current_person: socket.assigns.current_person},
         app_modal: nil,
         app_side_panel: nil,
-        app_menu_counts: %{members: 0, proposals: 0, tasks: 0},
+        app_menu_counts: %{members: 0, proposals: 0, agreements: 0, tasks: 0},
         app_global_search: %{
           query: "",
           results: %{},
@@ -74,6 +74,8 @@ defmodule AuroraGov.Web.Live.Panel do
   defp get_module_from_action(:members_index, _), do: "members"
   defp get_module_from_action(:proposals_show, _), do: "proposals"
   defp get_module_from_action(:proposals_index, _), do: "proposals"
+  defp get_module_from_action(:agreements_show, _), do: "agreements"
+  defp get_module_from_action(:agreements_index, _), do: "agreements"
   defp get_module_from_action(:projects_show, _), do: "projects"
   defp get_module_from_action(:projects_index, _), do: "projects"
   defp get_module_from_action(:tasks_show, _), do: "projects"
@@ -86,6 +88,7 @@ defmodule AuroraGov.Web.Live.Panel do
   defp module_name_es("culture"), do: "Cultura"
   defp module_name_es("members"), do: "Miembros"
   defp module_name_es("proposals"), do: "Propuestas"
+  defp module_name_es("agreements"), do: "Acuerdos"
   defp module_name_es("projects"), do: "Proyectos"
   defp module_name_es("resources"), do: "Recursos"
   defp module_name_es("settings"), do: "Configuración"
@@ -107,6 +110,17 @@ defmodule AuroraGov.Web.Live.Panel do
       view_id: "panel-proposal-#{id}",
       view_module: AuroraGov.Web.Live.Panel.Side.ProposalDetail,
       view_params: %{proposal_id: id},
+      view_options: %{panel_size: "w-5/12"}
+    }
+
+    assign(socket, :app_side_panel, app_panel)
+  end
+
+  defp handle_deep_linking(socket, :agreements_show, %{"id" => id}) do
+    app_panel = %AppView{
+      view_id: "panel-agreement-#{id}",
+      view_module: AuroraGov.Web.Live.Panel.Side.AgreementDetail,
+      view_params: %{agreement_id: id},
       view_options: %{panel_size: "w-5/12"}
     }
 
@@ -331,6 +345,7 @@ defmodule AuroraGov.Web.Live.Panel do
     assign(socket, :app_menu_counts, %{
       members: AuroraGov.Context.MembershipContext.count_active_memberships_by_ou(ou_id),
       proposals: AuroraGov.Context.ProposalContext.count_active_proposals_by_ou(ou_id),
+      agreements: AuroraGov.Context.AgreementContext.count_active_agreements_by_ou(ou_id),
       tasks: AuroraGov.Context.ProjectContext.count_active_tasks_by_ou(ou_id)
     })
   end

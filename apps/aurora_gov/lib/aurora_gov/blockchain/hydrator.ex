@@ -23,7 +23,8 @@ defmodule AuroraGov.Blockchain.Hydrator do
     Task,
     Resource,
     Ledger,
-    Transaction
+    Transaction,
+    Agreement
   }
 
   @entity_registry %{
@@ -35,7 +36,8 @@ defmodule AuroraGov.Blockchain.Hydrator do
     "task" => {Task, :task_id, :string},
     "resource" => {Resource, :id, :string},
     "ledger" => {Ledger, :ledger_id, :string},
-    "transaction" => {Transaction, :transaction_id, :uuid}
+    "transaction" => {Transaction, :transaction_id, :uuid},
+    "agreement" => {Agreement, :agreement_id, :string}
   }
 
   @single_ref_registry %{
@@ -45,6 +47,7 @@ defmodule AuroraGov.Blockchain.Hydrator do
     "role_id" => {"role", :role},
     "resource_id" => {"resource", :resource},
     "ledger_id" => {"ledger", :ledger},
+    "agreement_id" => {"agreement", :agreement},
     "destination_ou_id" => {"ou", :destination_ou},
     "ou_start_id" => {"ou", :ou_start},
     "ou_end_id" => {"ou", :ou_end}

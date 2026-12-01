@@ -36,7 +36,10 @@ defmodule AuroraGov.Router do
     UpdateResource,
     CreateLedger,
     RecordTransaction,
-    EvaluateTask
+    EvaluateTask,
+    EnactAgreement,
+    UpdateAgreement,
+    RepealAgreement
   }
 
   alias AuroraGov.CommandHandler.{
@@ -58,7 +61,8 @@ defmodule AuroraGov.Router do
     AssignRoleHandler,
     UnassignRoleHandler,
     ArchiveRoleHandler,
-    ProjectHandler
+    ProjectHandler,
+    AgreementHandler
   }
 
   alias AuroraGov.Aggregate.{Person, OU, Proposal, Ledger}
@@ -108,6 +112,17 @@ defmodule AuroraGov.Router do
       EvaluateTask
     ],
     to: ProjectHandler,
+    aggregate: OU,
+    identity: :ou_id
+  )
+
+  dispatch(
+    [
+      EnactAgreement,
+      UpdateAgreement,
+      RepealAgreement
+    ],
+    to: AgreementHandler,
     aggregate: OU,
     identity: :ou_id
   )

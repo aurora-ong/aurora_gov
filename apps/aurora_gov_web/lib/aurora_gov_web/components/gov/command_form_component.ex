@@ -64,6 +64,25 @@ defmodule AuroraGov.Web.DynamicCommandFormComponent do
                   label={field_meta.label}
                   app_context={@app_context}
                 />
+              <% :agreement_search -> %>
+                <.live_component
+                  module={AuroraGov.Web.Components.SmartInputs.AgreementSelector}
+                  id={"#{field_meta.name}_selector"}
+                  form={@form}
+                  field={@form[field_meta.name]}
+                  label={field_meta.label}
+                  app_context={@app_context}
+                  ou_id={Map.get(assigns[:proposal_params] || %{}, "proposal_ou_end") || Map.get(assigns[:proposal_params] || %{}, :proposal_ou_end) || Map.get(@form.params, "ou_id") || Map.get(@form.params, :ou_id) || @app_context.current_ou_id}
+                />
+              <% :markdown -> %>
+                <.live_component
+                  module={AuroraGov.Web.Components.SmartInputs.MarkdownEditor}
+                  id={"#{field_meta.name}_markdown_editor"}
+                  field={@form[field_meta.name]}
+                  label={field_meta.label}
+                  description={field_meta.description}
+                  placeholder={Keyword.get(field_meta.opts, :placeholder)}
+                />
               <% :task_search -> %>
                 <.live_component
                   module={AuroraGov.Web.Components.SmartInputs.TaskSelector}

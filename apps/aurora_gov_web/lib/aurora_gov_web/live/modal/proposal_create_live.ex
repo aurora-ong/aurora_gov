@@ -22,7 +22,7 @@ defmodule AuroraGov.Web.Live.Panel.ProposalCreate do
   end
 
   @impl true
-  def update(%{info: {select_type, field_name, val}}, socket) when select_type in [:ou_selected, :user_selected, :project_selected, :task_selected, :role_selected, :resource_selected] do
+  def update(%{info: {select_type, field_name, val}}, socket) when select_type in [:ou_selected, :user_selected, :project_selected, :task_selected, :role_selected, :resource_selected, :agreement_selected] do
     case socket.assigns.step do
       0 ->
         current_params = socket.assigns.step_0_form.params

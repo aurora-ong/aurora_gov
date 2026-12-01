@@ -69,6 +69,9 @@ defmodule AuroraGov.Web.Router do
       live "/proposals", Live.Panel, :proposals_index
       live "/proposals/:id", Live.Panel, :proposals_show
 
+      live "/agreements", Live.Panel, :agreements_index
+      live "/agreements/:id", Live.Panel, :agreements_show
+
       live "/projects", Live.Panel, :projects_index
       live "/projects/:id", Live.Panel, :projects_show
 
