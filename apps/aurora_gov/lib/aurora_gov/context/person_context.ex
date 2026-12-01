@@ -10,6 +10,8 @@ defmodule AuroraGov.Context.PersonContext do
 
   alias AuroraGov.Auth.AuthToken
 
+  @session_status_logged_out "logged_out"
+
   def register_person(person_params) do
     changeset = AuroraGov.Command.RegisterPerson.new(person_params)
 
@@ -158,8 +160,15 @@ defmodule AuroraGov.Context.PersonContext do
   Generates a session token.
   """
   def generate_person_session_token(person) do
-    {token, person_token} = AuthToken.build_session_token(person)
+    generate_person_session_token(person, %{})
+  end
+
+  def generate_person_session_token(person, metadata) when is_map(metadata) do
+    {token, person_token} =
+      AuthToken.build_session_token(person, metadata)
+
     Repo.insert!(person_token)
+
     token
   end
 
@@ -172,10 +181,26 @@ defmodule AuroraGov.Context.PersonContext do
   end
 
   @doc """
-  Deletes the signed token with the given context.
+  Closes the session associated with the given token while preserving
+  its audit record.
   """
+
+
   def delete_person_session_token(token) do
-    Repo.delete_all(AuthToken.by_token_and_context_query(token, "session"))
+    now =
+      DateTime.utc_now()
+      |> DateTime.truncate(:microsecond)
+
+    token
+    |> AuthToken.by_token_and_context_query("session")
+    |> Repo.update_all(
+      set: [
+        status: @session_status_logged_out,
+        ended_at: now,
+        last_seen_at: now
+      ]
+    )
+
     :ok
   end
 
@@ -185,8 +210,7 @@ defmodule AuroraGov.Context.PersonContext do
   Delivers the confirmation email instructions to the given person.
 
   ## Examples
-
-      iex> deliver_person_confirmation_instructions(person, &url(~p"/persons/confirm/#{&1}"))
+      iex>  deliver_person_confirmation_instructions(person, &url(~p"/persons/confirm/#{&1}"))
       {:ok, %{to: ..., body: ...}}
 
       iex> deliver_person_confirmation_instructions(confirmed_person, &url(~p"/persons/confirm/#{&1}"))
