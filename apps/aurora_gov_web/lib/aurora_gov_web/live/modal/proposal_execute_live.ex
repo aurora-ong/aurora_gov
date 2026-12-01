@@ -115,7 +115,8 @@ defmodule AuroraGov.Web.Live.Proposal.ExecuteModal do
   def handle_event("submit", _params, socket) do
     socket =
       case AuroraGov.Context.ProposalContext.consume_proposal!(
-             socket.assigns.context.result.proposal_id
+             socket.assigns.context.result.proposal_id,
+             socket.assigns.app_context.current_person.person_id
            ) do
         {:ok, _result} ->
           send(self(), {:close, :app_modal, "proposal_vote_update_modal"})
