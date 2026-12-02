@@ -42,7 +42,8 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
     ResourceCreated,
     ResourceUpdated,
     LedgerCreated,
-    TransactionRecorded
+    TransactionRecorded,
+    UserLoggedIn
   }
 
   alias AuroraGov.Projector.Model.{
@@ -290,6 +291,46 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
     "Transacción contable registrada#{ledger_part}#{res_part}."
   end
 
+  # --- Seguridad y autenticación ---
+defp build_description(%{
+       data: %UserLoggedIn{
+         person_id: person_id,
+         browser: browser,
+         browser_version: browser_version,
+         operating_system: operating_system,
+         device_type: device_type
+       }
+     }) do
+  browser_text =
+    case {browser, browser_version} do
+      {browser, version}
+      when is_binary(browser) and browser != "" and
+             is_binary(version) and version != "" ->
+        "#{browser} #{major_version(version)}"
+
+      {browser, _} when is_binary(browser) and browser != "" ->
+          browser
+
+        _  ->
+          nil
+      end
+
+    context =
+      [
+        browser_text,
+        operating_system,
+        device_label(device_type)
+      ]
+      |> Enum.reject(&empty_value?/1)
+      |> Enum.join(" · ")
+
+    if context == "" do
+      "#{person_id} inició sesión."
+    else
+      "#{person_id} inició sesión desde #{context}."
+    end
+  end
+
   # --- Fallbacks ---
   defp build_description(%{data: %{__struct__: _} = data}) do
     Map.get(data, :title) || Map.get(data, :name) || "Evento registrado"
@@ -307,6 +348,7 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
   # ===========================================================================
 
   defp event_label(%{data: %PersonRegistered{}}), do: "Nuevo registro"
+  defp event_label(%{data: %UserLoggedIn{}}), do: "Inicio de sesión"
   defp event_label(%{data: %OUCreated{}}), do: "Unidad creada"
   defp event_label(%{data: %OURenamed{}}), do: "Unidad renombrada"
   defp event_label(%{data: %OUGoalUpdated{}}), do: "Objetivo actualizado"
@@ -352,6 +394,14 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
   # ===========================================================================
   # 3. Estilo visual (ícono y color por dominio)
   # ===========================================================================
+
+  defp event_style(%UserLoggedIn{}) do
+  %{
+    icon: "fa-solid fa-right-to-bracket",
+    accent: "bg-emerald-400",
+    icon_bg: "bg-emerald-50 text-emerald-600"
+    }
+  end
 
   defp event_style(%struct{})
        when struct in [ProposalCreated, VoteEmited, ProposalExecuted, ProposalConsumed] do
@@ -562,6 +612,24 @@ defmodule AuroraGov.Web.Utils.ActivityPresenter do
   end
 
   defp power_name(_), do: "poder"
+
+  defp device_label("desktop"), do: "Escritorio"
+  defp device_label("mobile"), do: "Móvil"
+  defp device_label("tablet"), do: "Tablet"
+  defp device_label(nil), do: nil
+  defp device_label(value), do: value
+
+  defp major_version(version) when is_binary(version) do
+    version
+    |> String.split(".")
+    |> List.first()
+  end
+
+  defp major_version(_), do: nil
+
+  defp empty_value?(nil), do: true
+  defp empty_value?(""), do: true
+  defp empty_value?(_), do: false
 
   defp truncate(nil, _len), do: ""
 
