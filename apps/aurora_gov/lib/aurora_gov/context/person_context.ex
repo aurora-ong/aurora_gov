@@ -9,6 +9,9 @@ defmodule AuroraGov.Context.PersonContext do
   alias AuroraGov.Projector.Model.Person
 
   alias AuroraGov.Auth.AuthToken
+  alias AuroraGov.Command.RegisterLogin
+
+  @session_status_logged_out "logged_out"
 
   def register_person(person_params) do
     changeset = AuroraGov.Command.RegisterPerson.new(person_params)
@@ -158,9 +161,45 @@ defmodule AuroraGov.Context.PersonContext do
   Generates a session token.
   """
   def generate_person_session_token(person) do
-    {token, person_token} = AuthToken.build_session_token(person)
+    generate_person_session_token(person, %{})
+  end
+
+  def generate_person_session_token(person, metadata) when is_map(metadata) do
+    {token, person_token} =
+      AuthToken.build_session_token(person, metadata)
+
     Repo.insert!(person_token)
+
+    register_login_event!(person_token)
+
     token
+  end
+
+  defp register_login_event!(person_token) do
+    changeset =
+      RegisterLogin.new(
+        session_id: person_token.session_id,
+        person_id: person_token.person_id,
+        browser: person_token.browser,
+        browser_version: person_token.browser_version,
+        platform: person_token.platform,
+        operating_system: person_token.operating_system,
+        device_type: person_token.device_type,
+        known_browser: person_token.known_browser,
+        bot: person_token.bot,
+        logged_in_at: person_token.last_seen_at
+      )
+
+      command =
+        Ecto.Changeset.apply_changes(changeset)
+
+    case AuroraGov.dispatch(command) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        raise "No se pudo registrar el evento login: #{inspect(reason)}"
+    end
   end
 
   @doc """
@@ -171,22 +210,103 @@ defmodule AuroraGov.Context.PersonContext do
     Repo.one(query)
   end
 
+
+
+  def get_person_and_session_by_session_token(token) do
+    case get_person_by_session_token(token) do
+      nil ->
+        nil
+
+      person ->
+        auth_session =
+          token
+          |> AuthToken.by_token_and_context_query("session")
+          |> Repo.one()
+
+        case auth_session do
+          %AuthToken{} -> {person, auth_session}
+          nil -> nil
+        end
+    end
+  end
+
   @doc """
-  Deletes the signed token with the given context.
+  Closes the session associated with the given token while preserving
+  its audit record.
   """
+
+
   def delete_person_session_token(token) do
-    Repo.delete_all(AuthToken.by_token_and_context_query(token, "session"))
+    now =
+      DateTime.utc_now()
+      |> DateTime.truncate(:microsecond)
+
+    token
+    |> AuthToken.by_token_and_context_query("session")
+    |> Repo.update_all(
+      set: [
+        status: @session_status_logged_out,
+        ended_at: now,
+        last_seen_at: now
+      ]
+    )
+
     :ok
   end
 
+  @doc"""
+    Active sessions list
+  """
+  def touch_active_sessions([]), do: {:ok, 0}
+
+  def touch_active_sessions(session_ids) when is_list(session_ids) do
+    now =
+      DateTime.utc_now()
+      |> DateTime.truncate(:microsecond)
+
+    {updated_count, _} =
+      AuthToken
+      |> where(
+        [token],
+        token.context == "session" and
+          token.session_id in ^session_ids and
+          token.status == "active" and
+          is_nil(token.ended_at) and
+          token.expires_at > ^now
+      )
+      |> Repo.update_all(
+        set: [
+          last_seen_at: now
+        ]
+      )
+
+    {:ok, updated_count}
+  end
+
+  def latest_session_activity_by_person_ids([]), do: %{}
+
+  def latest_session_activity_by_person_ids(person_ids) when is_list(person_ids) do
+    AuthToken
+    |> where(
+      [token],
+      token.context == "session" and
+        token.person_id in ^person_ids and
+        not is_nil(token.last_seen_at)
+    )
+    |> group_by([token], token.person_id)
+    |> select([token], {token.person_id, max(token.last_seen_at)})
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  
   ## Confirmation
 
   @doc ~S"""
   Delivers the confirmation email instructions to the given person.
 
   ## Examples
-
-      iex> deliver_person_confirmation_instructions(person, &url(~p"/persons/confirm/#{&1}"))
+      iex>  deliver_person_confirmation_instructions(person, &url(~p"/persons/confirm/#{&1}"))
       {:ok, %{to: ..., body: ...}}
 
       iex> deliver_person_confirmation_instructions(confirmed_person, &url(~p"/persons/confirm/#{&1}"))

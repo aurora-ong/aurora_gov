@@ -21,6 +21,10 @@ defmodule AuroraGov.Web.Live.Panel do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(AuroraGov.PubSub, "projector_update")
+      Phoenix.PubSub.subscribe(
+      AuroraGov.PubSub,
+      AuroraGov.Web.Presence.auth_sessions_topic()
+  )
     end
 
     socket =
@@ -179,6 +183,25 @@ defmodule AuroraGov.Web.Live.Panel do
         _ -> socket
       end
       |> assign_menu_counts()
+
+    {:noreply, socket}
+  end
+
+  @impl true
+  def handle_info(
+        %Phoenix.Socket.Broadcast{
+          event: "presence_diff",
+          payload: diff
+        },
+        socket
+      ) do
+    if socket.assigns.app_context.current_module == "members" do
+      Phoenix.LiveView.send_update(
+        AuroraGov.Web.Live.Panel.Members,
+        id: "panel-members",
+        presence_changed: diff
+      )
+    end
 
     {:noreply, socket}
   end

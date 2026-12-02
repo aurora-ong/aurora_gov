@@ -12,6 +12,8 @@ defmodule AuroraGov.Web.Application do
       # Start a worker by calling: AuroraGov.Web.Worker.start_link(arg)
       # {AuroraGov.Web.Worker, arg},
       # Start to serve requests, typically the last entry
+      AuroraGov.Web.Presence,
+      AuroraGov.Web.SessionActivityTracker,
       AuroraGov.Web.Endpoint
     ]
 

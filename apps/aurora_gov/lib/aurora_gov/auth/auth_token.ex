@@ -11,13 +11,30 @@ defmodule AuroraGov.Auth.AuthToken do
   @reset_password_validity_in_days 1
   @confirm_validity_in_days 7
   @change_email_validity_in_days 7
-  @session_validity_in_days 60
+  @session_validity_in_days 7
+  @seconds_per_day 86_400
+  @session_status_active "active"
 
   @primary_key false
   schema "auth_table" do
     field :token, :binary
     field :context, :string
     field :sent_to, :string
+
+    field :session_id, Ecto.UUID
+
+    field :status, :string
+    field :expires_at, :utc_datetime_usec
+    field :last_seen_at, :utc_datetime_usec
+    field :ended_at, :utc_datetime_usec
+
+    field :browser, :string
+    field :browser_version, :string
+    field :platform, :string
+    field :operating_system, :string
+    field :device_type, :string
+    field :known_browser, :boolean
+    field :bot, :boolean
     belongs_to :person, AuroraGov.Projector.Model.Person, references: :person_id, type: :string
     timestamps(updated_at: false)
   end
@@ -42,8 +59,40 @@ defmodule AuroraGov.Auth.AuthToken do
   session they deem invalid.
   """
   def build_session_token(person) do
+    build_session_token(person, %{})
+  end
+
+  def build_session_token(person, metadata) when is_map(metadata) do
     token = :crypto.strong_rand_bytes(@rand_size)
-    {token, %AuthToken{token: token, context: "session", person_id: person.person_id}}
+
+    now =
+      DateTime.utc_now()
+      |> DateTime.truncate(:microsecond)
+
+    expires_at =
+      DateTime.add(
+        now,
+        @session_validity_in_days * @seconds_per_day,
+        :second
+      )
+
+    {token,
+    %AuthToken{
+      token: token,
+      context: "session",
+      person_id: person.person_id,
+      session_id: Ecto.UUID.generate(),
+      status: @session_status_active,
+      last_seen_at: now,
+      expires_at: expires_at,
+      browser: Map.get(metadata, :browser),
+      browser_version: Map.get(metadata, :browser_version),
+      platform: Map.get(metadata, :platform),
+      operating_system: Map.get(metadata, :operating_system),
+      device_type: Map.get(metadata, :device_type),
+      known_browser: Map.get(metadata, :known_browser),
+      bot: Map.get(metadata, :bot)
+    }}
   end
 
   @doc """
@@ -55,13 +104,24 @@ defmodule AuroraGov.Auth.AuthToken do
   not expired (after @session_validity_in_days).
   """
   def verify_session_token_query(token) do
+    now =
+    DateTime.utc_now()
+    |> DateTime.truncate(:microsecond)
+
     query =
-      from token in by_token_and_context_query(token, "session"),
-        join: person in assoc(token, :person),
-        where: token.inserted_at > ago(@session_validity_in_days, "day"),
+      from auth_token in by_token_and_context_query(token, "session"),
+        join: person in assoc(auth_token, :person),
+        where:
+          auth_token.inserted_at >
+            ago(@session_validity_in_days, "day"),
+        where: auth_token.status == @session_status_active,
+        where: is_nil(auth_token.ended_at),
+        where:
+          not is_nil(auth_token.expires_at) and
+            auth_token.expires_at > ^now,
         select: person
 
-    {:ok, query}
+        {:ok, query}
   end
 
   @doc """

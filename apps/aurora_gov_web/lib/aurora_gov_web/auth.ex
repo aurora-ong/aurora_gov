@@ -6,10 +6,9 @@ defmodule AuroraGov.Web.Auth do
 
   alias AuroraGov.Context.PersonContext
 
-  # Make the remember me cookie valid for 60 days.
-  # If you want bump or reduce this value, also change
-  # the token expiry itself in AuthToken.
-  @max_age 60 * 60 * 24 * 60
+  # Keep the remember me cookie aligned with the
+  # maximum server-side session validity.
+  @max_age 60 * 60 * 24 * 7
   @remember_me_cookie "_aurora_gov_web_auth_remember_me"
   @remember_me_options [sign: true, max_age: @max_age, same_site: "Lax"]
 
@@ -26,7 +25,8 @@ defmodule AuroraGov.Web.Auth do
   if you are not using LiveView.
   """
   def log_in_person(conn, person, params \\ %{}) do
-    token = PersonContext.generate_person_session_token(person)
+    metadata = session_metadata(conn)
+    token = PersonContext.generate_person_session_token(person, metadata)
     person_return_to = get_session(conn, :person_return_to)
 
     conn
@@ -35,6 +35,24 @@ defmodule AuroraGov.Web.Auth do
     |> maybe_write_remember_me_cookie(token, params)
     |> redirect(to: person_return_to || signed_in_path(conn))
   end
+
+  defp session_metadata(conn) do
+    %{
+      browser: Browser.name(conn),
+      browser_version: Browser.full_version(conn),
+      platform: normalize_browser_value(Browser.platform(conn)),
+      operating_system: Browser.full_platform_name(conn),
+      device_type: normalize_browser_value(Browser.device_type(conn)),
+      known_browser: Browser.known?(conn),
+      bot: Browser.bot?(conn)
+    }
+  end
+
+  defp normalize_browser_value(value) when is_atom(value) do
+  Atom.to_string(value)
+  end
+
+  defp normalize_browser_value(value), do: value
 
   defp maybe_write_remember_me_cookie(conn, token, %{"remember_me" => "true"}) do
     put_resp_cookie(conn, @remember_me_cookie, token, @remember_me_options)
@@ -146,13 +164,19 @@ defmodule AuroraGov.Web.Auth do
       end
   """
   def on_mount(:mount_current_person, _params, session, socket) do
-    {:cont, mount_current_person(socket, session)}
+      socket =
+        socket
+        |> mount_current_person(session)
+        |> track_current_session()
+
+      {:cont, socket}
   end
 
   def on_mount(:ensure_authenticated, _params, session, socket) do
     socket = mount_current_person(socket, session)
 
     if socket.assigns.current_person do
+      socket = track_current_session(socket)
       {:cont, socket}
     else
       socket =
@@ -162,6 +186,32 @@ defmodule AuroraGov.Web.Auth do
 
       {:halt, socket}
     end
+  end
+
+  defp track_current_session(socket) do
+    if Phoenix.LiveView.connected?(socket) do
+      case {
+        socket.assigns[:current_session_id],
+        socket.assigns[:current_person]
+      } do
+        {session_id, person}
+        when is_binary(session_id) and not is_nil(person) ->
+          AuroraGov.Web.Presence.track(
+            self(),
+            AuroraGov.Web.Presence.auth_sessions_topic(),
+            session_id,
+            %{
+              person_id: person.person_id,
+              connected_at: System.system_time(:second)
+            }
+          )
+
+        _ ->
+          :ok
+      end
+    end
+
+    socket
   end
 
   def on_mount(:redirect_if_person_is_authenticated, _params, session, socket) do
@@ -175,11 +225,25 @@ defmodule AuroraGov.Web.Auth do
   end
 
   defp mount_current_person(socket, session) do
-    Phoenix.Component.assign_new(socket, :current_person, fn ->
-      if person_token = session["person_token"] do
-        PersonContext.get_person_by_session_token(person_token)
+      case session["person_token"] do
+    nil ->
+      socket
+      |> Phoenix.Component.assign(:current_person, nil)
+      |> Phoenix.Component.assign(:current_session_id, nil)
+
+    person_token ->
+      case PersonContext.get_person_and_session_by_session_token(person_token) do
+        {person, auth_session} ->
+          socket
+          |> Phoenix.Component.assign(:current_person, person)
+          |> Phoenix.Component.assign(:current_session_id, auth_session.session_id)
+
+        nil ->
+          socket
+          |> Phoenix.Component.assign(:current_person, nil)
+          |> Phoenix.Component.assign(:current_session_id, nil)
       end
-    end)
+    end
   end
 
   @doc """
