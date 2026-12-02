@@ -3,6 +3,7 @@ defmodule AuroraGov.Router do
 
   alias AuroraGov.Command.{
     RegisterPerson,
+    RegisterLogin,
     CreateOU,
     RenameOU,
     UpdateOUGoal,
@@ -41,6 +42,7 @@ defmodule AuroraGov.Router do
 
   alias AuroraGov.CommandHandler.{
     RegisterPersonHandler,
+    RegisterLoginHandler,
     CreateOUHandler,
     RenameOUHandler,
     UpdateOUGoalHandler,
@@ -61,11 +63,12 @@ defmodule AuroraGov.Router do
     ProjectHandler
   }
 
-  alias AuroraGov.Aggregate.{Person, OU, Proposal, Ledger}
+  alias AuroraGov.Aggregate.{Person, LoginSession, OU, Proposal, Ledger}
 
   # middleware AuthorizeCommand TODO AÑADIR PARA VERIFICAR PODERES
 
   dispatch(RegisterPerson, to: RegisterPersonHandler, aggregate: Person, identity: :person_id)
+  dispatch(RegisterLogin, to: RegisterLoginHandler, aggregate: LoginSession, identity: :session_id)
   dispatch(CreateOU, to: CreateOUHandler, aggregate: OU, identity: :ou_id)
   dispatch(RenameOU, to: RenameOUHandler, aggregate: OU, identity: :ou_id)
   dispatch(UpdateOUGoal, to: UpdateOUGoalHandler, aggregate: OU, identity: :ou_id)
