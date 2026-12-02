@@ -13,6 +13,7 @@ defmodule AuroraGov.Web.Application do
       # {AuroraGov.Web.Worker, arg},
       # Start to serve requests, typically the last entry
       AuroraGov.Web.Presence,
+      AuroraGov.Web.SessionActivityTracker,
       AuroraGov.Web.Endpoint
     ]
 

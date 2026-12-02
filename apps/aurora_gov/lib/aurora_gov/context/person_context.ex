@@ -254,6 +254,52 @@ defmodule AuroraGov.Context.PersonContext do
     :ok
   end
 
+  @doc"""
+    Active sessions list
+  """
+  def touch_active_sessions([]), do: {:ok, 0}
+
+  def touch_active_sessions(session_ids) when is_list(session_ids) do
+    now =
+      DateTime.utc_now()
+      |> DateTime.truncate(:microsecond)
+
+    {updated_count, _} =
+      AuthToken
+      |> where(
+        [token],
+        token.context == "session" and
+          token.session_id in ^session_ids and
+          token.status == "active" and
+          is_nil(token.ended_at) and
+          token.expires_at > ^now
+      )
+      |> Repo.update_all(
+        set: [
+          last_seen_at: now
+        ]
+      )
+
+    {:ok, updated_count}
+  end
+
+  def latest_session_activity_by_person_ids([]), do: %{}
+
+  def latest_session_activity_by_person_ids(person_ids) when is_list(person_ids) do
+    AuthToken
+    |> where(
+      [token],
+      token.context == "session" and
+        token.person_id in ^person_ids and
+        not is_nil(token.last_seen_at)
+    )
+    |> group_by([token], token.person_id)
+    |> select([token], {token.person_id, max(token.last_seen_at)})
+    |> Repo.all()
+    |> Map.new()
+  end
+
+  
   ## Confirmation
 
   @doc ~S"""

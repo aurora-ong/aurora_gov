@@ -2,6 +2,8 @@ defmodule AuroraGov.Web.Live.Panel.Members do
   require Logger
   use AuroraGov.Web, :live_component
   alias AuroraGov.Context.MembershipContext
+  alias AuroraGov.Context.PersonContext
+  alias AuroraGov.Web.Presence
 
   @impl true
   def mount(socket) do
@@ -12,6 +14,8 @@ defmodule AuroraGov.Web.Live.Panel.Members do
       |> assign(current_page: 1, total_pages: 0, total_count: 0)
       |> assign(:sort_by, :created_at)
       |> assign(:sort_order, :desc)
+      |> assign(:online_person_ids, MapSet.new())
+      |> assign(:last_seen_by_person, %{})
       |> stream_configure(:member_list, dom_id: &"member-#{&1.person_id}")
       |> stream(:member_list, [])
 
@@ -61,6 +65,11 @@ defmodule AuroraGov.Web.Live.Panel.Members do
       end
 
     {:ok, socket}
+  end
+
+  @impl true
+  def update(%{presence_changed: _diff}, socket) do
+    {:ok, load_members(socket)}
   end
 
   @impl true
@@ -120,12 +129,26 @@ defmodule AuroraGov.Web.Live.Panel.Members do
 
   @impl true
   def handle_async(:load_data, {:ok, {:ok, {members, meta}}}, socket) do
+
+    person_ids =
+    members
+    |> Enum.map(& &1.person_id)
+    |> Enum.uniq()
+
+    online_person_ids =
+      Presence.online_person_ids()
+
+    last_seen_by_person =
+      PersonContext.latest_session_activity_by_person_ids(person_ids)
+
     socket =
       socket
       |> assign(:loading, false)
       |> assign(:current_page, meta.current_page)
       |> assign(:total_pages, meta.total_pages)
       |> assign(:total_count, meta.total_count)
+      |> assign(:online_person_ids, online_person_ids)
+      |> assign(:last_seen_by_person, last_seen_by_person)
       |> stream(:member_list, members, reset: true)
 
     {:noreply, socket}
@@ -182,6 +205,20 @@ defmodule AuroraGov.Web.Live.Panel.Members do
      |> assign(:sort_by, field_atom)
      |> assign(:sort_order, new_order)
      |> load_members()}
+  end
+
+  defp activity_status(person_id, online_person_ids, last_seen_by_person) do
+    if MapSet.member?(online_person_ids, person_id) do
+      :online
+    else
+      {:offline, Map.get(last_seen_by_person, person_id)}
+    end
+  end
+
+  defp activity_text(nil), do: "Sin actividad"
+
+  defp activity_text(last_seen) do
+    Timex.lformat!(last_seen, "{relative}", "es", :relative)
   end
 
   @impl true
@@ -252,6 +289,37 @@ defmodule AuroraGov.Web.Live.Panel.Members do
 
           <:col :let={membership} label="Nombre" field={:person_name}>
             {membership.person.person_name}
+          </:col>
+
+          <:col :let={membership} label="Actividad" align="center">
+            <%= case activity_status(
+              membership.person_id,
+              @online_person_ids,
+              @last_seen_by_person
+            ) do %>
+              <% :online -> %>
+                <div class="inline-flex items-center gap-2 text-emerald-700">
+                  <span class="relative flex h-2.5 w-2.5">
+                    <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75">
+                    </span>
+                    <span class="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500">
+                    </span>
+                  </span>
+
+                  <span class="text-sm font-medium">
+                    En línea
+                  </span>
+                </div>
+
+              <% {:offline, last_seen} -> %>
+                <div class="inline-flex items-center gap-2 text-gray-500">
+                  <span class="h-2.5 w-2.5 rounded-full bg-gray-300"></span>
+
+                  <span class="text-sm">
+                    {activity_text(last_seen)}
+                  </span>
+                </div>
+            <% end %>
           </:col>
 
           <:col :let={membership} align="center" label="Miembro desde" field={:created_at}>

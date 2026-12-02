@@ -13,4 +13,18 @@ defmodule AuroraGov.Web.Presence do
     |> Map.keys()
     |> MapSet.new()
   end
+
+  def online_person_ids do
+    @auth_sessions_topic
+    |> list()
+    |> Map.values()
+    |> Enum.flat_map(fn presence ->
+      presence.metas
+    end)
+    |> Enum.map(fn meta ->
+      meta.person_id
+    end)
+    |> Enum.reject(&is_nil/1)
+    |> MapSet.new()
+  end
 end
