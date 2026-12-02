@@ -164,13 +164,19 @@ defmodule AuroraGov.Web.Auth do
       end
   """
   def on_mount(:mount_current_person, _params, session, socket) do
-    {:cont, mount_current_person(socket, session)}
+      socket =
+        socket
+        |> mount_current_person(session)
+        |> track_current_session()
+
+      {:cont, socket}
   end
 
   def on_mount(:ensure_authenticated, _params, session, socket) do
     socket = mount_current_person(socket, session)
 
     if socket.assigns.current_person do
+      socket = track_current_session(socket)
       {:cont, socket}
     else
       socket =
@@ -180,6 +186,32 @@ defmodule AuroraGov.Web.Auth do
 
       {:halt, socket}
     end
+  end
+
+  defp track_current_session(socket) do
+    if Phoenix.LiveView.connected?(socket) do
+      case {
+        socket.assigns[:current_session_id],
+        socket.assigns[:current_person]
+      } do
+        {session_id, person}
+        when is_binary(session_id) and not is_nil(person) ->
+          AuroraGov.Web.Presence.track(
+            self(),
+            AuroraGov.Web.Presence.auth_sessions_topic(),
+            session_id,
+            %{
+              person_id: person.person_id,
+              connected_at: System.system_time(:second)
+            }
+          )
+
+        _ ->
+          :ok
+      end
+    end
+
+    socket
   end
 
   def on_mount(:redirect_if_person_is_authenticated, _params, session, socket) do
@@ -193,11 +225,25 @@ defmodule AuroraGov.Web.Auth do
   end
 
   defp mount_current_person(socket, session) do
-    Phoenix.Component.assign_new(socket, :current_person, fn ->
-      if person_token = session["person_token"] do
-        PersonContext.get_person_by_session_token(person_token)
+      case session["person_token"] do
+    nil ->
+      socket
+      |> Phoenix.Component.assign(:current_person, nil)
+      |> Phoenix.Component.assign(:current_session_id, nil)
+
+    person_token ->
+      case PersonContext.get_person_and_session_by_session_token(person_token) do
+        {person, auth_session} ->
+          socket
+          |> Phoenix.Component.assign(:current_person, person)
+          |> Phoenix.Component.assign(:current_session_id, auth_session.session_id)
+
+        nil ->
+          socket
+          |> Phoenix.Component.assign(:current_person, nil)
+          |> Phoenix.Component.assign(:current_session_id, nil)
       end
-    end)
+    end
   end
 
   @doc """

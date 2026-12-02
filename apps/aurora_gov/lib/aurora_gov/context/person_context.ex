@@ -210,6 +210,26 @@ defmodule AuroraGov.Context.PersonContext do
     Repo.one(query)
   end
 
+
+
+  def get_person_and_session_by_session_token(token) do
+    case get_person_by_session_token(token) do
+      nil ->
+        nil
+
+      person ->
+        auth_session =
+          token
+          |> AuthToken.by_token_and_context_query("session")
+          |> Repo.one()
+
+        case auth_session do
+          %AuthToken{} -> {person, auth_session}
+          nil -> nil
+        end
+    end
+  end
+
   @doc """
   Closes the session associated with the given token while preserving
   its audit record.
