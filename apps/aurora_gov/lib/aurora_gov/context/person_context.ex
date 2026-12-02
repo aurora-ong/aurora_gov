@@ -9,6 +9,7 @@ defmodule AuroraGov.Context.PersonContext do
   alias AuroraGov.Projector.Model.Person
 
   alias AuroraGov.Auth.AuthToken
+  alias AuroraGov.Command.RegisterLogin
 
   @session_status_logged_out "logged_out"
 
@@ -169,7 +170,36 @@ defmodule AuroraGov.Context.PersonContext do
 
     Repo.insert!(person_token)
 
+    register_login_event!(person_token)
+
     token
+  end
+
+  defp register_login_event!(person_token) do
+    changeset =
+      RegisterLogin.new(
+        session_id: person_token.session_id,
+        person_id: person_token.person_id,
+        browser: person_token.browser,
+        browser_version: person_token.browser_version,
+        platform: person_token.platform,
+        operating_system: person_token.operating_system,
+        device_type: person_token.device_type,
+        known_browser: person_token.known_browser,
+        bot: person_token.bot,
+        logged_in_at: person_token.last_seen_at
+      )
+
+      command =
+        Ecto.Changeset.apply_changes(changeset)
+
+    case AuroraGov.dispatch(command) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        raise "No se pudo registrar el evento login: #{inspect(reason)}"
+    end
   end
 
   @doc """
